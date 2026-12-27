@@ -97,6 +97,7 @@ import 'package:life_os/contexts/social/domain/social_repository.dart';
 import 'package:life_os/contexts/split/application/activity_use_cases.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -1617,11 +1618,10 @@ Future<LocaleController> pumpApp(
       revokeInvite: RevokeInvite(resolvedSocialRepository),
       previewInvite: PreviewInvite(resolvedSocialRepository),
       acceptInvite: AcceptInvite(resolvedSocialRepository),
-      splitGetBalances: GetBalances(resolvedSplitRepository),
+      splitGetOverview: GetSplitOverview(resolvedSplitRepository),
       splitListGroups: ListGroups(resolvedSplitRepository),
       splitCreateGroup: CreateGroup(resolvedSplitRepository),
       splitGetGroup: GetGroup(resolvedSplitRepository),
-      splitGetGroupBalances: GetGroupBalances(resolvedSplitRepository),
       splitAddGroupMember: AddGroupMember(resolvedSplitRepository),
       splitArchiveGroup: ArchiveGroup(resolvedSplitRepository),
       splitListHistory: ListSplitHistory(resolvedSplitRepository),

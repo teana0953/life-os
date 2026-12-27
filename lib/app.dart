@@ -44,8 +44,8 @@ import 'contexts/social/application/invite_use_cases.dart';
 import 'contexts/social/presentation/friends_screen.dart';
 import 'contexts/social/presentation/invite_screen.dart';
 import 'contexts/split/application/activity_use_cases.dart';
-import 'contexts/split/application/balance_use_cases.dart';
 import 'contexts/split/application/expense_use_cases.dart';
+import 'contexts/split/application/get_split_overview.dart';
 import 'contexts/split/application/group_use_cases.dart';
 import 'contexts/split/application/list_split_history.dart';
 import 'contexts/split/application/settlement_use_cases.dart';
@@ -256,11 +256,10 @@ class App extends StatefulWidget {
   /// route build their own controllers from these, mirroring the friends
   /// use cases above (design.md, task 8.1). `listFriends` above is reused
   /// for split's candidate lists (design D5b) rather than duplicated here.
-  final GetBalances splitGetBalances;
+  final GetSplitOverview splitGetOverview;
   final ListGroups splitListGroups;
   final CreateGroup splitCreateGroup;
   final GetGroup splitGetGroup;
-  final GetGroupBalances splitGetGroupBalances;
   final AddGroupMember splitAddGroupMember;
   final ArchiveGroup splitArchiveGroup;
   final ListSplitHistory splitListHistory;
@@ -362,11 +361,10 @@ class App extends StatefulWidget {
     required this.revokeInvite,
     required this.previewInvite,
     required this.acceptInvite,
-    required this.splitGetBalances,
+    required this.splitGetOverview,
     required this.splitListGroups,
     required this.splitCreateGroup,
     required this.splitGetGroup,
-    required this.splitGetGroupBalances,
     required this.splitAddGroupMember,
     required this.splitArchiveGroup,
     required this.splitListHistory,
@@ -1057,7 +1055,7 @@ class _AppState extends State<App> {
                 netWorthController: widget.netWorthController,
                 financeRepository: widget.financeRepository,
                 split: SplitTabDependencies(
-                  getBalances: widget.splitGetBalances,
+                  getOverview: widget.splitGetOverview,
                   listGroups: widget.splitListGroups,
                   listHistory: widget.splitListHistory,
                   createExpense: widget.splitCreateExpense,
@@ -1099,7 +1097,7 @@ class _AppState extends State<App> {
                       // URL (the friends change's invite-token bug, same shape).
                       key: ValueKey(groupId),
                       getGroup: widget.splitGetGroup,
-                      getGroupBalances: widget.splitGetGroupBalances,
+                      getOverview: widget.splitGetOverview,
                       listHistory: widget.splitListHistory,
                       addGroupMember: widget.splitAddGroupMember,
                       archiveGroup: widget.splitArchiveGroup,
@@ -1108,7 +1106,6 @@ class _AppState extends State<App> {
                       deleteExpense: widget.splitDeleteExpense,
                       listFriends: widget.listFriends,
                       listFinanceCategories: widget.listFinanceCategories,
-                      getBalances: widget.splitGetBalances,
                       createSettlement: widget.splitCreateSettlement,
                       getProfile: widget.splitGetProfile,
                       authRepository: widget.authRepository,

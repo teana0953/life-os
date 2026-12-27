@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
@@ -99,13 +100,13 @@ void main() {
     expect((page.entries.last as SplitHistoryExpense).expense.id, 'e1');
   });
 
-  test('group history requests the first page without a cursor', () async {
+  test('group history continues with its group and cursor', () async {
     final client = MockClient((request) async {
-      expect(request.url.queryParameters, {'limit': '20', 'group_id': 'g1'});
+      expect(request.url.queryParameters, {'limit': '20', 'group_id': 'g1', 'cursor': 'older'});
       return http.Response('{"entries":[],"next_cursor":null}', 200);
     });
     final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-    final page = await ListSplitHistory(repo)('token', groupId: 'g1');
+    final page = await ListSplitHistory(repo)('token', groupId: 'g1', cursor: 'older');
     expect(page.entries, isEmpty);
     expect(page.nextCursor, isNull);
   });
@@ -126,7 +127,7 @@ void main() {
       final client = MockClient((_) async => http.Response('{}', status));
       final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
       await expectLater(
-        ListSplitHistory(repo)('token'),
+        ListSplitHistory(repo)('token', cursor: 'older'),
         throwsA(status == 401 ? isA<SplitReauthenticationRequired>() : isA<SplitFetchFailure>()),
       );
     }
@@ -137,7 +138,7 @@ void main() {
       (_) async => http.Response('{"entries":[{"type":"other","data":{}}],"next_cursor":null}', 200),
     );
     final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-    await expectLater(repo.listHistory('token', limit: 20), throwsA(isA<SplitFetchFailure>()));
+    await expectLater(repo.listHistory('token', limit: 20, cursor: 'older'), throwsA(isA<SplitFetchFailure>()));
   });
 
   group('HttpSplitRepository', () {
@@ -241,18 +242,73 @@ void main() {
       expect(capturedMethod, 'DELETE');
     });
 
-    test('getGroupBalances GETs /api/split/groups/:id/balances', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(jsonEncode(_balancesJson()), 200);
+    for (final groupId in [null, 'g1']) {
+      test('overview reads balances and first history page together for group $groupId', () async {
+        final client = MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.headers['Authorization'], 'Bearer token');
+          expect(request.url.path, '/api/split/overview');
+          expect(request.url.queryParameters, {if (groupId != null) 'group_id': groupId});
+          return http.Response(jsonEncode({
+            ..._balancesJson(),
+            'group_balances': [
+              if (groupId != null) {'user_id': 'u1', 'display_name': 'Alex', 'balances': []},
+            ],
+            'history': {
+              'entries': [
+                {'type': 'expense', 'data': _expenseJson()},
+                if (groupId == null) {'type': 'settlement', 'data': _settlementJson()},
+              ],
+              'next_cursor': 'older',
+            },
+          }), 200);
+        });
+        final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+        final overview = await GetSplitOverview(repo)('token', groupId: groupId);
+
+        expect(overview.personalBalances.single.balances.single.amount, 500);
+        expect(overview.history.nextCursor, 'older');
+        expect(overview.history.entries.first, isA<SplitHistoryExpense>());
+        if (groupId == null) {
+          expect(overview.groupBalances, isEmpty);
+          expect(overview.history.entries.last, isA<SplitHistorySettlement>());
+        } else {
+          expect(overview.groupBalances.single.userId, 'u1');
+          expect(overview.history.entries, hasLength(1));
+        }
       });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+    }
 
-      final balances = await repository.getGroupBalances('token-123', 'g1');
+    test('overview rejects incomplete snapshots and settlements in group history', () async {
+      for (final body in [
+        {..._balancesJson(), 'group_balances': []},
+        {..._balancesJson(), 'history': {'entries': [], 'next_cursor': null}},
+        {
+          ..._balancesJson(),
+          'group_balances': [],
+          'history': {
+            'entries': [
+              {'type': 'settlement', 'data': _settlementJson()},
+            ],
+            'next_cursor': null,
+          },
+        },
+      ]) {
+        final client = MockClient((_) async => http.Response(jsonEncode(body), 200));
+        final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+        await expectLater(repo.getSplitOverview('token', groupId: 'g1'), throwsA(isA<SplitFetchFailure>()));
+      }
+    });
 
-      expect(capturedUri, Uri.parse('https://example.test/api/split/groups/g1/balances'));
-      expect(balances.single.displayName, 'Bo');
+    test('overview preserves authentication and group visibility failures', () async {
+      for (final status in [401, 404]) {
+        final client = MockClient((_) async => http.Response('{"error":"not_found"}', status));
+        final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+        await expectLater(
+          repo.getSplitOverview('token', groupId: 'g1'),
+          throwsA(status == 401 ? isA<SplitReauthenticationRequired>() : isA<SplitNotFound>()),
+        );
+      }
     });
 
     test('createExpense POSTs full body (equal split) to /api/split/expenses', () async {

@@ -144,7 +144,7 @@ class _FinanceScaffoldState extends State<FinanceScaffold> {
     widget.controller.addListener(_onChanged);
     widget.netWorthController.addListener(_onChanged);
     _splitController = SplitController(
-      widget.split.getBalances,
+      widget.split.getOverview,
       widget.split.listGroups,
       widget.split.listHistory,
       widget.split.createExpense,

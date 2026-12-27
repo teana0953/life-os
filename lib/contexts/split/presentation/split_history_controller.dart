@@ -2,9 +2,11 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../application/get_split_overview.dart';
 import '../application/list_split_history.dart';
 import '../domain/split_exceptions.dart';
 import '../domain/split_history.dart';
+import '../domain/split_overview.dart';
 
 enum HistoryPaging { idle, loading, failed }
 
@@ -16,10 +18,13 @@ enum _Recovery { none, restartRequired, justRestarted }
 };
 
 abstract class SplitHistoryController extends ChangeNotifier {
-  SplitHistoryController(this.listHistory, {required Future<String> Function() idToken}) : _idToken = idToken;
+  SplitHistoryController(this.getOverview, ListSplitHistory listHistory, {required Future<String> Function() idToken})
+    : _listHistory = listHistory,
+      _idToken = idToken;
 
   @protected
-  final ListSplitHistory listHistory;
+  final GetSplitOverview getOverview;
+  final ListSplitHistory _listHistory;
   final Future<String> Function() _idToken;
 
   final _entries = <SplitHistoryEntry>[];
@@ -61,7 +66,9 @@ abstract class SplitHistoryController extends ChangeNotifier {
   bool isCurrent(int generation) => !_disposed && _generation == generation;
 
   @protected
-  void replaceHistory(SplitHistoryPage page, {String? groupId}) {
+  void replaceOverview(SplitOverview overview, {String? groupId}) {
+    applyBalances(overview);
+    final page = overview.history;
     _groupId = groupId;
     _recovery = _Recovery.none;
     history = page.entries;
@@ -72,12 +79,12 @@ abstract class SplitHistoryController extends ChangeNotifier {
   void requireReauth();
 
   @protected
-  Future<void> applyRestart(String token, int generation, SplitHistoryPage first);
+  void applyBalances(SplitOverview overview);
 
   Future<SplitHistoryPage?> _continuation(String token, String cursor) async {
     if (_recovery == _Recovery.restartRequired) return null;
     try {
-      return await listHistory(token, groupId: _groupId, cursor: cursor);
+      return await _listHistory(token, groupId: _groupId, cursor: cursor);
     } on SplitHistoryChanged {
       return null;
     }
@@ -111,10 +118,9 @@ abstract class SplitHistoryController extends ChangeNotifier {
         final repeated = _recovery == _Recovery.justRestarted;
         _recovery = _Recovery.restartRequired;
         if (repeated) throw const SplitHistoryChanged();
-        final first = await listHistory(token, groupId: _groupId);
+        final overview = await getOverview(token, groupId: _groupId);
         if (!isCurrent(generation)) return;
-        await applyRestart(token, generation, first);
-        if (!isCurrent(generation)) return;
+        replaceOverview(overview, groupId: _groupId);
         _recovery = _Recovery.justRestarted;
       }
       paging = HistoryPaging.idle;

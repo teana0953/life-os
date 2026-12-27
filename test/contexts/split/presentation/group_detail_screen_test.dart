@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:life_os/contexts/auth/domain/auth_repository.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -88,7 +88,7 @@ Widget _screen({
 }) => l10nRouterTestApp(
   home: GroupDetailScreen(
     getGroup: GetGroup(repo),
-    getGroupBalances: GetGroupBalances(repo),
+    getOverview: GetSplitOverview(repo),
     listHistory: ListSplitHistory(repo),
     addGroupMember: AddGroupMember(repo),
     archiveGroup: ArchiveGroup(repo),
@@ -97,7 +97,6 @@ Widget _screen({
     deleteExpense: DeleteExpense(repo),
     listFriends: ListFriends(FakeSocialRepositoryForSplit()..friends = friends),
     listFinanceCategories: ListFinanceCategories(financeRepo ?? FakeFinanceRepository()),
-    getBalances: GetBalances(repo),
     createSettlement: CreateSettlement(repo),
     // The screen resolves the caller's own id from `/api/me` itself — it is
     // never handed one by whoever navigated there.

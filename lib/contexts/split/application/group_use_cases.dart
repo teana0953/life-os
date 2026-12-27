@@ -1,4 +1,3 @@
-import '../domain/balance.dart';
 import '../domain/group_member.dart';
 import '../domain/split_group.dart';
 import '../domain/split_repository.dart';
@@ -47,14 +46,4 @@ class ArchiveGroup {
   ArchiveGroup(this._repository);
 
   Future<void> call(String idToken, String groupId) => _repository.archiveGroup(idToken, groupId);
-}
-
-/// Use case: each member's net against the whole group.
-class GetGroupBalances {
-  final SplitRepository _repository;
-
-  GetGroupBalances(this._repository);
-
-  Future<List<Balance>> call(String idToken, String groupId) =>
-      _repository.getGroupBalances(idToken, groupId);
 }

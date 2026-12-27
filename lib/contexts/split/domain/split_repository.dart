@@ -5,6 +5,7 @@ import 'split_activity.dart';
 import 'split_expense.dart';
 import 'split_group.dart';
 import 'split_history.dart';
+import 'split_overview.dart';
 import 'split_input.dart';
 
 /// Port covering groups, expenses and balances (contract frozen in
@@ -33,15 +34,13 @@ abstract class SplitRepository {
 
   Future<void> archiveGroup(String idToken, String groupId);
 
-  /// Each member's net against the whole group, including the caller
-  /// (design D2 — not the same sign convention as [getBalances]).
-  Future<List<Balance>> getGroupBalances(String idToken, String groupId);
+  Future<SplitOverview> getSplitOverview(String idToken, {String? groupId});
 
   Future<SplitHistoryPage> listHistory(
     String idToken, {
     String? groupId,
     required int limit,
-    String? cursor,
+    required String cursor,
   });
 
   Future<SplitExpense> createExpense(

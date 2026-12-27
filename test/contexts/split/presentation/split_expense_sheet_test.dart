@@ -5,8 +5,8 @@ import 'package:life_os/contexts/finance/domain/finance_money.dart';
 import 'package:life_os/contexts/finance/domain/finance_type.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -45,7 +45,7 @@ SplitExpense _sampleExpense() => const SplitExpense(
 );
 
 SplitController _controller(FakeSplitRepository repo) => SplitController(
-  GetBalances(repo),
+  GetSplitOverview(repo),
   ListGroups(repo),
   ListSplitHistory(repo),
   CreateExpense(repo),

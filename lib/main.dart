@@ -111,6 +111,7 @@ import 'contexts/social/infrastructure/http_social_repository.dart';
 import 'contexts/split/application/activity_use_cases.dart';
 import 'contexts/split/application/balance_use_cases.dart';
 import 'contexts/split/application/expense_use_cases.dart';
+import 'contexts/split/application/get_split_overview.dart';
 import 'contexts/split/application/group_use_cases.dart';
 import 'contexts/split/application/list_split_history.dart';
 import 'contexts/split/application/settlement_use_cases.dart';
@@ -441,7 +442,7 @@ Future<void> main() async {
   final splitListGroups = ListGroups(splitRepository);
   final splitCreateGroup = CreateGroup(splitRepository);
   final splitGetGroup = GetGroup(splitRepository);
-  final splitGetGroupBalances = GetGroupBalances(splitRepository);
+  final splitGetOverview = GetSplitOverview(splitRepository);
   final splitAddGroupMember = AddGroupMember(splitRepository);
   final splitArchiveGroup = ArchiveGroup(splitRepository);
   final splitListHistory = ListSplitHistory(splitRepository);
@@ -495,11 +496,10 @@ Future<void> main() async {
       revokeInvite: revokeInvite,
       previewInvite: previewInvite,
       acceptInvite: acceptInvite,
-      splitGetBalances: splitGetBalances,
+      splitGetOverview: splitGetOverview,
       splitListGroups: splitListGroups,
       splitCreateGroup: splitCreateGroup,
       splitGetGroup: splitGetGroup,
-      splitGetGroupBalances: splitGetGroupBalances,
       splitAddGroupMember: splitAddGroupMember,
       splitArchiveGroup: splitArchiveGroup,
       splitListHistory: splitListHistory,

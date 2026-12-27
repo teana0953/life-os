@@ -88,19 +88,4 @@ void main() {
 
     expect(() => ArchiveGroup(repository)('token-1', 'g1'), throwsA(isA<SplitNotFound>()));
   });
-
-  test('GetGroupBalances delegates groupId', () async {
-    final repository = FakeSplitRepository()..balancesToReturn = const [];
-
-    final balances = await GetGroupBalances(repository)('token-1', 'g1');
-
-    expect(repository.gotGroupId, 'g1');
-    expect(balances, isEmpty);
-  });
-
-  test('GetGroupBalances lets the repository error propagate', () async {
-    final repository = FakeSplitRepository()..failNext = const SplitNotFound();
-
-    expect(() => GetGroupBalances(repository)('token-1', 'g1'), throwsA(isA<SplitNotFound>()));
-  });
 }

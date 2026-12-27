@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -27,7 +27,7 @@ GroupDetailController _controller(
   FakeProfileRepository? profileRepo,
 }) => GroupDetailController(
   GetGroup(repo),
-  GetGroupBalances(repo),
+  GetSplitOverview(repo),
   ListSplitHistory(repo),
   AddGroupMember(repo),
   ArchiveGroup(repo),
@@ -36,7 +36,6 @@ GroupDetailController _controller(
   DeleteExpense(repo),
   ListFriends(socialRepo),
   GetProfile(profileRepo ?? (FakeProfileRepository()..profileToReturn = testProfile())),
-  GetBalances(repo),
   CreateSettlement(repo),
   idToken: () async => 'tok',
 );
@@ -54,7 +53,7 @@ void main() {
     await controller.loadMore();
     expect(repo.gotGroupId, 'g1');
     expect(repo.historyCursors, [null, 'next']);
-    expect(repo.getBalancesCalls, 1);
+    expect(repo.overviewCalls, 1);
     expect((controller.history.single as SplitHistoryExpense).expense.id, _sampleExpense().id);
   });
 
@@ -82,6 +81,8 @@ void main() {
     expect(repo.gotGroupId, 'g1');
     expect(controller.history, isEmpty);
     expect(controller.hasMore, isTrue);
+    expect(repo.overviewCalls, 2);
+    expect(repo.getBalancesCalls, 0);
     expect(controller.groupBalances.single.balances.single.amount, 50);
     expect(controller.personalBalances.single.balances.single.amount, -20);
   });
