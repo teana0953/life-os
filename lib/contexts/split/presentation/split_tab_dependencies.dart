@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../../social/application/friend_use_cases.dart';
 import '../../user/application/get_profile.dart';
 import '../application/activity_use_cases.dart';
-import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
+import '../application/get_split_overview.dart';
 import '../application/group_use_cases.dart';
 import '../application/list_split_history.dart';
 import '../application/settlement_use_cases.dart';
@@ -21,7 +21,7 @@ import '../application/settlement_use_cases.dart';
 /// with every test still green, which is exactly the failure mode this
 /// field exists to rule out at compile time.
 class SplitTabDependencies {
-  final GetBalances getBalances;
+  final GetSplitOverview getOverview;
   final ListGroups listGroups;
   final ListSplitHistory listHistory;
   final CreateExpense createExpense;
@@ -57,7 +57,7 @@ class SplitTabDependencies {
   final void Function(BuildContext context) onAddFriend;
 
   const SplitTabDependencies({
-    required this.getBalances,
+    required this.getOverview,
     required this.listGroups,
     required this.listHistory,
     required this.createExpense,

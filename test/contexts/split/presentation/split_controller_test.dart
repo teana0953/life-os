@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/social/domain/social_exceptions.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -31,7 +31,7 @@ SplitController _controller(
   DateTime Function()? clock,
   Future<String> Function()? idToken,
 }) => SplitController(
-  GetBalances(repo),
+  GetSplitOverview(repo),
   ListGroups(repo),
   ListSplitHistory(repo),
   CreateExpense(repo),
@@ -74,7 +74,8 @@ void main() {
       expect(repo.historyCursors, [null, 'older', 'older']);
       expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
       expect(controller.hasMore, isFalse);
-      expect(repo.getBalancesCalls, 1);
+      expect(repo.overviewCalls, 1);
+      expect(repo.getBalancesCalls, 0);
     });
 
     test('a refresh invalidates an older pending page and its cursor', () async {
@@ -159,7 +160,7 @@ void main() {
       await controller.loadMore();
       expect(repo.historyCursors, [null, 'older', null]);
       expect(controller.history.single, isA<SplitHistoryExpense>());
-      expect(repo.getBalancesCalls, 2);
+      expect(repo.overviewCalls, 2);
       expect(controller.hasMore, isFalse);
       expect(controller.paging, HistoryPaging.idle);
     });
@@ -181,27 +182,8 @@ void main() {
 
       expect(controller.history.single, isA<SplitHistoryExpense>());
       expect(controller.balances.single.balances.single.amount, 50);
-    });
-
-    test('a failed balance refresh keeps the previous history until restart succeeds', () async {
-      final controller = _controller(repo, profile, social);
-      await controller.load('tok');
-      repo.historyResponse = (cursor) async {
-        if (cursor != null) throw const SplitHistoryChanged();
-        repo.failNext = const SplitFetchFailure();
-        return repo.historyPages.single;
-      };
-
-      await controller.loadMore();
-      expect(controller.paging, HistoryPaging.failed);
-      expect(controller.history.single, isA<SplitHistorySettlement>());
-
-      repo.failNext = null;
-      repo.historyResponse = null;
-      await controller.loadMore();
-      expect(repo.historyCursors, [null, 'older', null, null]);
-      expect(controller.history.single, isA<SplitHistoryExpense>());
-      expect(controller.paging, HistoryPaging.idle);
+      expect(repo.overviewCalls, 2);
+      expect(repo.getBalancesCalls, 0);
     });
 
     test('a duplicate within a page cannot partially append if the restart fails', () async {
@@ -244,9 +226,13 @@ void main() {
       expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
     });
 
-    test('a failed automatic restart keeps the rows and retries from the first page', () async {
+    test('a failed restart keeps both balances and history until the overview retry succeeds', () async {
       final controller = _controller(repo, profile, social);
+      repo.balancesToReturn = const [
+        Balance(userId: 'other', displayName: 'Bo', balances: [CurrencyBalance(currency: 'TWD', amount: 100)]),
+      ];
       await controller.load('tok');
+      repo.balancesToReturn = const [];
       repo.historyResponse = (cursor) async {
         if (cursor != null) throw const SplitHistoryChanged();
         throw const SplitFetchFailure();
@@ -255,8 +241,10 @@ void main() {
       expect(controller.history.single, isA<SplitHistorySettlement>());
       expect(controller.paging, HistoryPaging.failed);
       expect(controller.hasMore, isTrue);
+      expect(controller.balances.single.balances.single.amount, 100);
       repo.historyResponse = null;
       await controller.loadMore();
+      expect(controller.balances, isEmpty);
       expect(repo.historyCursors, [null, 'older', null, null]);
       expect(controller.history.single, isA<SplitHistoryExpense>());
       expect(controller.paging, HistoryPaging.idle);
@@ -639,7 +627,7 @@ void main() {
       final socialRepo = FakeSocialRepositoryForSplit();
       final controller = _controller(repo, profileRepo, socialRepo);
       await controller.load('tok');
-      final loadsBefore = repo.getBalancesCalls;
+      final loadsBefore = repo.overviewCalls;
 
       await controller.createSettlement(
         'tok',
@@ -650,7 +638,7 @@ void main() {
         day: '2026-08-02',
       );
 
-      expect(repo.getBalancesCalls, loadsBefore + 1);
+      expect(repo.overviewCalls, loadsBefore + 1);
     });
 
     test('a failed createSettlement is recorded on mutationError, not status', () async {
@@ -680,13 +668,13 @@ void main() {
       final socialRepo = FakeSocialRepositoryForSplit();
       final controller = _controller(repo, profileRepo, socialRepo);
       await controller.load('tok');
-      final loadsBefore = repo.getBalancesCalls;
+      final loadsBefore = repo.overviewCalls;
 
       await controller.deleteSettlement('tok', 's1');
 
       expect(repo.gotSettlementId, 's1');
       expect(repo.deleteSettlementCalls, 1);
-      expect(repo.getBalancesCalls, loadsBefore + 1);
+      expect(repo.overviewCalls, loadsBefore + 1);
     });
   });
 

@@ -3,14 +3,13 @@ import '../../social/domain/friend.dart';
 import '../../social/domain/social_exceptions.dart';
 import '../../user/application/get_profile.dart';
 import '../../user/domain/profile_exceptions.dart';
-import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
 import '../application/group_use_cases.dart';
 import '../application/settlement_use_cases.dart';
 import '../domain/balance.dart';
 import '../domain/group_member.dart';
 import '../domain/split_exceptions.dart';
-import '../domain/split_history.dart';
+import '../domain/split_overview.dart';
 import '../domain/split_group.dart';
 import '../domain/split_input.dart';
 import 'settlement_writer.dart';
@@ -39,7 +38,6 @@ enum GroupDetailError {
 /// has to work around with an explicit sign-out reset.
 class GroupDetailController extends SplitHistoryController implements SplitExpenseWriter, SettlementWriter {
   final GetGroup _getGroup;
-  final GetGroupBalances _getGroupBalances;
   final AddGroupMember _addGroupMember;
   final ArchiveGroup _archiveGroup;
   final CreateExpense _createExpense;
@@ -47,16 +45,11 @@ class GroupDetailController extends SplitHistoryController implements SplitExpen
   final DeleteExpense _deleteExpense;
   final ListFriends _listFriends;
   final GetProfile _getProfile;
-
-  /// The caller's own two-person balances (design D2/D8) — a *different*
-  /// reading from [_getGroupBalances]'s per-member-vs-group figures, used to
-  /// build the group screen's "your balance with each member" section.
-  final GetBalances _getPersonalBalances;
   final CreateSettlement _createSettlement;
 
   GroupDetailController(
     this._getGroup,
-    this._getGroupBalances,
+    super.getOverview,
     super.listHistory,
     this._addGroupMember,
     this._archiveGroup,
@@ -65,7 +58,6 @@ class GroupDetailController extends SplitHistoryController implements SplitExpen
     this._deleteExpense,
     this._listFriends,
     this._getProfile,
-    this._getPersonalBalances,
     this._createSettlement, {
     required super.idToken,
   });
@@ -112,16 +104,9 @@ class GroupDetailController extends SplitHistoryController implements SplitExpen
   }
 
   @override
-  Future<void> applyRestart(String token, int generation, SplitHistoryPage first) async {
-    final groupId = group!.id;
-    final updated = await Future.wait([
-      _getGroupBalances(token, groupId),
-      _getPersonalBalances(token),
-    ]);
-    if (!isCurrent(generation)) return;
-    groupBalances = updated[0];
-    personalBalances = updated[1];
-    replaceHistory(first, groupId: groupId);
+  void applyBalances(SplitOverview overview) {
+    groupBalances = overview.groupBalances;
+    personalBalances = overview.personalBalances;
   }
 
   Future<void> load(String idToken, String groupId) async {
@@ -149,19 +134,15 @@ class GroupDetailController extends SplitHistoryController implements SplitExpen
     try {
       final results = await Future.wait([
         _getGroup(idToken, groupId),
-        _getGroupBalances(idToken, groupId),
-        listHistory(idToken, groupId: groupId),
+        getOverview(idToken, groupId: groupId),
         _listFriends(idToken),
-        _getPersonalBalances(idToken),
       ]);
       if (!isCurrent(generation)) return;
       final fetched = results[0] as ({SplitGroup group, List<GroupMember> members});
       group = fetched.group;
       members = fetched.members;
-      groupBalances = results[1] as List<Balance>;
-      replaceHistory(results[2] as SplitHistoryPage, groupId: groupId);
-      friends = results[3] as List<Friend>;
-      personalBalances = results[4] as List<Balance>;
+      replaceOverview(results[1] as SplitOverview, groupId: groupId);
+      friends = results[2] as List<Friend>;
       status = GroupDetailStatus.loaded;
     } on SplitReauthenticationRequired {
       if (!isCurrent(generation)) return;

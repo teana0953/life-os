@@ -3,7 +3,6 @@ import '../../social/domain/friend.dart';
 import '../../social/domain/social_exceptions.dart';
 import '../../user/application/get_profile.dart';
 import '../../user/domain/profile_exceptions.dart';
-import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
 import '../application/group_use_cases.dart';
 import '../application/settlement_use_cases.dart';
@@ -11,7 +10,7 @@ import '../domain/balance.dart';
 import '../domain/split_exceptions.dart';
 import '../domain/split_group.dart';
 import '../domain/split_input.dart';
-import '../domain/split_history.dart';
+import '../domain/split_overview.dart';
 import 'settlement_writer.dart';
 import 'split_expense_writer.dart';
 import 'split_history_controller.dart';
@@ -40,7 +39,6 @@ enum SplitError {
 /// `_resetControllersOnSignOut` entry, which is exactly the leak this
 /// change must not add another instance of).
 class SplitController extends SplitHistoryController implements SplitExpenseWriter, SettlementWriter {
-  final GetBalances _getBalances;
   final ListGroups _listGroups;
   final CreateExpense _createExpense;
   final UpdateExpense _updateExpense;
@@ -56,7 +54,7 @@ class SplitController extends SplitHistoryController implements SplitExpenseWrit
   final DateTime Function() _clock;
 
   SplitController(
-    this._getBalances,
+    super.getOverview,
     this._listGroups,
     super.listHistory,
     this._createExpense,
@@ -125,11 +123,8 @@ class SplitController extends SplitHistoryController implements SplitExpenseWrit
   }
 
   @override
-  Future<void> applyRestart(String token, int generation, SplitHistoryPage first) async {
-    final updated = await _getBalances(token);
-    if (!isCurrent(generation)) return;
-    balances = updated;
-    replaceHistory(first);
+  void applyBalances(SplitOverview overview) {
+    balances = overview.personalBalances;
   }
 
   /// Loads balances, groups, expenses, friend candidates, and the caller's
@@ -161,16 +156,14 @@ class SplitController extends SplitHistoryController implements SplitExpenseWrit
 
     try {
       final results = await Future.wait([
-        _getBalances(idToken),
+        getOverview(idToken),
         _listGroups(idToken),
-        listHistory(idToken),
         _listFriends(idToken),
       ]);
       if (!isCurrent(generation)) return;
-      balances = results[0] as List<Balance>;
+      replaceOverview(results[0] as SplitOverview);
       groups = results[1] as List<SplitGroup>;
-      replaceHistory(results[2] as SplitHistoryPage);
-      friends = results[3] as List<Friend>;
+      friends = results[2] as List<Friend>;
       status = SplitStatus.loaded;
       reloadFailed = false;
       lastLoadedAt = _clock();

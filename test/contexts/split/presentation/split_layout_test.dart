@@ -17,8 +17,8 @@ import 'package:life_os/contexts/finance/presentation/installment_plan_sheet.dar
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/split/application/activity_use_cases.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
@@ -133,7 +133,7 @@ SplitController _loadedController({
 }) {
   final repo = FakeSplitRepository();
   return SplitController(
-      GetBalances(repo),
+      GetSplitOverview(repo),
       ListGroups(repo),
       ListSplitHistory(repo),
       CreateExpense(repo),
@@ -187,7 +187,7 @@ Widget _groupDetailScreen({
   locale: locale,
   home: GroupDetailScreen(
     getGroup: GetGroup(repo),
-    getGroupBalances: GetGroupBalances(repo),
+    getOverview: GetSplitOverview(repo),
     listHistory: ListSplitHistory(repo),
     addGroupMember: AddGroupMember(repo),
     archiveGroup: ArchiveGroup(repo),
@@ -196,7 +196,6 @@ Widget _groupDetailScreen({
     deleteExpense: DeleteExpense(repo),
     listFriends: ListFriends(FakeSocialRepositoryForSplit()),
     listFinanceCategories: ListFinanceCategories(FakeFinanceRepository()),
-    getBalances: GetBalances(repo),
     createSettlement: CreateSettlement(repo),
     getProfile: GetProfile(
       FakeProfileRepository()..profileToReturn = testProfile(id: selfUserId),
@@ -218,7 +217,7 @@ Widget _expenseSheet({
     body: SplitExpenseSheet(
       onAddFriend: () {},
       writer: SplitController(
-        GetBalances(repo),
+        GetSplitOverview(repo),
         ListGroups(repo),
         ListSplitHistory(repo),
         CreateExpense(repo),
@@ -258,7 +257,7 @@ Widget _financeScaffold(
       financeRepository: financeRepo,
       split: SplitTabDependencies(
         onAddFriend: (_) {},
-        getBalances: GetBalances(repo),
+        getOverview: GetSplitOverview(repo),
         listGroups: ListGroups(repo),
         listHistory: ListSplitHistory(repo),
         createExpense: CreateExpense(repo),

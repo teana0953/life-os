@@ -14,8 +14,8 @@ import '../../finance/domain/finance_category.dart';
 import '../../finance/domain/finance_money.dart';
 import '../../social/application/friend_use_cases.dart';
 import '../../user/application/get_profile.dart';
-import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
+import '../application/get_split_overview.dart';
 import '../application/group_use_cases.dart';
 import '../application/list_split_history.dart';
 import '../application/settlement_use_cases.dart';
@@ -41,7 +41,7 @@ import '../../../shared/auth/id_token_provider.dart';
 /// controller in this context — not an app-lifetime singleton.
 class GroupDetailScreen extends StatefulWidget {
   final GetGroup getGroup;
-  final GetGroupBalances getGroupBalances;
+  final GetSplitOverview getOverview;
   final ListSplitHistory listHistory;
   final AddGroupMember addGroupMember;
   final ArchiveGroup archiveGroup;
@@ -57,10 +57,6 @@ class GroupDetailScreen extends StatefulWidget {
   /// `category_name`, which is a full replace clearing it for everyone.
   final ListFinanceCategories listFinanceCategories;
 
-  /// The caller's own two-person balances (design D8) — `splitGetBalances`
-  /// in `main.dart`, already a field on `App`; this screen filters it to
-  /// this group's members for the "your balance with each member" section.
-  final GetBalances getBalances;
   final CreateSettlement createSettlement;
 
   /// Resolves the caller's own user id (design D5c). This screen fetches it
@@ -77,7 +73,7 @@ class GroupDetailScreen extends StatefulWidget {
   const GroupDetailScreen({
     super.key,
     required this.getGroup,
-    required this.getGroupBalances,
+    required this.getOverview,
     required this.listHistory,
     required this.addGroupMember,
     required this.archiveGroup,
@@ -86,7 +82,6 @@ class GroupDetailScreen extends StatefulWidget {
     required this.deleteExpense,
     required this.listFriends,
     required this.listFinanceCategories,
-    required this.getBalances,
     required this.createSettlement,
     required this.getProfile,
     required this.authRepository,
@@ -113,7 +108,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     super.initState();
     _controller = GroupDetailController(
       widget.getGroup,
-      widget.getGroupBalances,
+      widget.getOverview,
       widget.listHistory,
       widget.addGroupMember,
       widget.archiveGroup,
@@ -122,7 +117,6 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       widget.deleteExpense,
       widget.listFriends,
       widget.getProfile,
-      widget.getBalances,
       widget.createSettlement,
       idToken: _idToken,
     );
@@ -518,7 +512,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 }
 
 /// "Your balance with each member" (design D8) — the caller's own two-person
-/// balances ([balances], from `GetBalances`, the same signed convention as
+/// balances ([balances], from the overview, the same signed convention as
 /// the split tab), filtered to [memberIds]. **Not** the same figures as
 /// [_GroupBalancesCard] above: those are each member's net against the
 /// whole group and never move when a repayment is recorded, while these are

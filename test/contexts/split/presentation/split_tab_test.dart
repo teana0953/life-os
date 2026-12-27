@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -34,7 +34,7 @@ SplitController _controller({DateTime Function()? clock, FakeSplitRepository? re
   final profileRepo = FakeProfileRepository()..profileToReturn = testProfile();
   final socialRepo = FakeSocialRepositoryForSplit();
   return SplitController(
-    GetBalances(repo),
+    GetSplitOverview(repo),
     ListGroups(repo),
     ListSplitHistory(repo),
     CreateExpense(repo),

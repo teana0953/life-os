@@ -15,8 +15,8 @@ import 'package:life_os/contexts/finance/presentation/networth_tab.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/split/application/activity_use_cases.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -55,7 +55,7 @@ SplitTabDependencies _splitDeps(
   List<Friend> friends = const [],
   GetProfile? getProfile,
 }) => SplitTabDependencies(
-  getBalances: GetBalances(repo),
+  getOverview: GetSplitOverview(repo),
   listGroups: ListGroups(repo),
   listHistory: ListSplitHistory(repo),
   createExpense: CreateExpense(repo),
@@ -316,13 +316,13 @@ void main() {
           await pump(tester, repo, splitRepo);
           await tester.tap(find.byKey(const Key('split-tab')));
           await tester.pumpAndSettle();
-          final before = splitRepo.getBalancesCalls;
+          final before = splitRepo.overviewCalls;
           final ledgerBefore = repo.summaryTokens.length;
 
           await pull(tester);
 
           expect(
-            splitRepo.getBalancesCalls,
+            splitRepo.overviewCalls,
             before + 1,
             reason: 'a pull must bypass the once-per-State `_splitLoaded` gate',
           );
@@ -379,12 +379,12 @@ void main() {
             await pump(tester, repo, splitRepo);
             await tester.tap(find.byKey(const Key('split-tab')));
             await tester.pumpAndSettle();
-            final before = splitRepo.getBalancesCalls;
+            final before = splitRepo.overviewCalls;
 
             await tester.tap(find.byKey(const Key('finance-refresh-button')));
             await tester.pumpAndSettle();
 
-            expect(splitRepo.getBalancesCalls, before + 1);
+            expect(splitRepo.overviewCalls, before + 1);
           },
         );
       });
@@ -1312,20 +1312,20 @@ void main() {
           await tester.tap(find.byKey(const Key('split-tab')));
           await tester.pumpAndSettle();
 
-          expect(splitRepo.getBalancesCalls, 1);
+          expect(splitRepo.overviewCalls, 1);
 
           await tester.tap(find.byKey(const Key('split-group-row-g1')));
           await tester.pump();
 
           // Still "away": the split tab must not reload while the group
           // screen is still on top.
-          expect(splitRepo.getBalancesCalls, 1);
+          expect(splitRepo.overviewCalls, 1);
 
           returned.complete();
           await tester.pumpAndSettle();
 
           // Reloaded exactly once more on return.
-          expect(splitRepo.getBalancesCalls, 2);
+          expect(splitRepo.overviewCalls, 2);
         },
       );
 
@@ -1470,7 +1470,7 @@ void main() {
               findsOneWidget,
             );
 
-            final balanceCallsBeforeConfirm = splitRepo.getBalancesCalls;
+            final overviewCallsBeforeConfirm = splitRepo.overviewCalls;
 
             await tester.tap(find.byKey(const Key('settle-up-confirm-button')));
             await tester.pumpAndSettle();
@@ -1488,8 +1488,8 @@ void main() {
             expect(find.byKey(const Key('settle-up-title')), findsNothing);
             expect(find.byType(SnackBar), findsNothing);
             expect(
-              splitRepo.getBalancesCalls,
-              greaterThan(balanceCallsBeforeConfirm),
+              splitRepo.overviewCalls,
+              greaterThan(overviewCallsBeforeConfirm),
             );
           },
         );

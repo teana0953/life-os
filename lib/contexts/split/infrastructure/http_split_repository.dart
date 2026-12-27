@@ -10,14 +10,17 @@ import '../domain/split_exceptions.dart';
 import '../domain/split_expense.dart';
 import '../domain/split_group.dart';
 import '../domain/split_history.dart';
+import '../domain/split_overview.dart';
 import '../domain/split_input.dart';
 import '../domain/split_repository.dart';
 
 /// Decodes the `{balances:[...]}` envelope of `/api/split/balances`. Public
 /// and top-level so the screen-batch decoder shares this one definition with
 /// the granular repository below.
-List<Balance> balancesFromJson(Map<String, dynamic> json) =>
-    (json['balances'] as List)
+List<Balance> balancesFromJson(Map<String, dynamic> json) => _balanceList(json['balances']);
+
+List<Balance> _balanceList(Object? value) =>
+    (value as List)
         .map((e) => Balance.fromJson(e as Map<String, dynamic>))
         .toList();
 
@@ -200,19 +203,17 @@ class HttpSplitRepository implements SplitRepository {
   }
 
   @override
-  Future<List<Balance>> getGroupBalances(String idToken, String groupId) async {
-    final response = await _send(
-      () => client.get(
-        Uri.parse('$baseUrl/api/split/groups/$groupId/balances'),
-        headers: _headers(idToken),
-      ),
+  Future<SplitOverview> getSplitOverview(String idToken, {String? groupId}) async {
+    final uri = Uri.parse('$baseUrl/api/split/overview').replace(
+      queryParameters: groupId == null ? null : {'group_id': groupId},
     );
+    final response = await _send(() => client.get(uri, headers: _headers(idToken)));
     if (response.statusCode != 200) _throwForSplitError(response);
-    return _decode(
-      response,
-      (json) =>
-          (json['balances'] as List).map((e) => Balance.fromJson(e as Map<String, dynamic>)).toList(),
-    );
+    return _decode(response, (json) => SplitOverview(
+      personalBalances: balancesFromJson(json),
+      groupBalances: _balanceList(json['group_balances']),
+      history: _historyPage(json['history'] as Map<String, dynamic>, groupId),
+    ));
   }
 
   @override
@@ -220,13 +221,13 @@ class HttpSplitRepository implements SplitRepository {
     String idToken, {
     String? groupId,
     required int limit,
-    String? cursor,
+    required String cursor,
   }) async {
     final uri = Uri.parse('$baseUrl/api/split/history').replace(
       queryParameters: {
         'limit': '$limit',
         if (groupId != null) 'group_id': groupId,
-        if (cursor != null) 'cursor': cursor,
+        'cursor': cursor,
       },
     );
     final response = await _send(() => client.get(uri, headers: _headers(idToken)));
@@ -234,20 +235,22 @@ class HttpSplitRepository implements SplitRepository {
       throw const SplitHistoryChanged();
     }
     if (response.statusCode != 200) _throwForSplitError(response);
-    return _decode(response, (json) {
-      final entries = (json['entries'] as List).cast<Map<String, dynamic>>();
-      return SplitHistoryPage(
-        entries: entries.map((entry) {
-          final data = entry['data'] as Map<String, dynamic>;
-          return switch (entry['type']) {
-            'expense' => SplitHistoryExpense(SplitExpense.fromJson(data)),
-            'settlement' when groupId == null => SplitHistorySettlement(Settlement.fromJson(data)),
-            _ => throw const SplitFetchFailure(),
-          };
-        }).toList(),
-        nextCursor: json['next_cursor'] as String?,
-      );
-    });
+    return _decode(response, (json) => _historyPage(json, groupId));
+  }
+
+  SplitHistoryPage _historyPage(Map<String, dynamic> json, String? groupId) {
+    final entries = (json['entries'] as List).cast<Map<String, dynamic>>();
+    return SplitHistoryPage(
+      entries: entries.map((entry) {
+        final data = entry['data'] as Map<String, dynamic>;
+        return switch (entry['type']) {
+          'expense' => SplitHistoryExpense(SplitExpense.fromJson(data)),
+          'settlement' when groupId == null => SplitHistorySettlement(Settlement.fromJson(data)),
+          _ => throw const SplitFetchFailure(),
+        };
+      }).toList(),
+      nextCursor: json['next_cursor'] as String?,
+    );
   }
 
   Map<String, dynamic> _expenseBody({

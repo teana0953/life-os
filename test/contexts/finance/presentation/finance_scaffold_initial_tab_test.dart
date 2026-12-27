@@ -6,8 +6,8 @@ import 'package:life_os/contexts/finance/presentation/finance_scaffold.dart';
 import 'package:life_os/contexts/finance/presentation/networth_tab.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/split/application/activity_use_cases.dart';
-import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
+import 'package:life_os/contexts/split/application/get_split_overview.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
 import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
@@ -44,7 +44,7 @@ class _FakeAuthRepository implements AuthRepository {
 }
 
 SplitTabDependencies _splitDeps(FakeSplitRepository repo) => SplitTabDependencies(
-  getBalances: GetBalances(repo),
+  getOverview: GetSplitOverview(repo),
   listGroups: ListGroups(repo),
   listHistory: ListSplitHistory(repo),
   createExpense: CreateExpense(repo),
@@ -166,7 +166,7 @@ void main() {
       expect(find.byKey(const Key('split-group-row-g1')), findsOneWidget);
       // The fetch itself, not only the paint: "gate released, `_loadSplit`
       // never called" is the exact blank-screen bug this pins.
-      expect(harness.split.getBalancesCalls, 1);
+      expect(harness.split.overviewCalls, 1);
 
       expect(_selectedIndex(tester), FinanceTab.split.index);
       expect(
@@ -215,7 +215,7 @@ void main() {
         expect(find.byType(NetWorthTab), findsNothing);
         expect(find.byType(SplitTab), findsNothing);
         expect(harness.finance.trendCalls, isEmpty);
-        expect(harness.split.getBalancesCalls, 0);
+        expect(harness.split.overviewCalls, 0);
 
         // 總覽 keeps the record FAB.
         expect(find.byKey(const Key('finance-fab')), findsOneWidget);

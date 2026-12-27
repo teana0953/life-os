@@ -5,6 +5,7 @@ import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
 import 'package:life_os/contexts/split/domain/split_history.dart';
+import 'package:life_os/contexts/split/domain/split_overview.dart';
 import 'package:life_os/contexts/split/domain/split_input.dart';
 import 'package:life_os/contexts/split/domain/split_repository.dart';
 
@@ -69,7 +70,7 @@ class FakeSplitRepository implements SplitRepository {
   /// The `group_id` the most recent `createSettlement` call actually
   /// received — separate from [gotGroupId], which a follow-up reload (e.g.
   /// `GroupDetailController.createSettlement`'s own `load` call, which hits
-  /// `getGroup`/`getGroupBalances`) overwrites with the *screen's* group id
+  /// `getGroup`/`getSplitOverview`) overwrites with the *screen's* group id
   /// right after, masking whether the settlement write itself sent `null`
   /// (design D0/D8 — settling only ever sends `group_id: null`).
   String? gotCreateSettlementGroupId;
@@ -79,10 +80,7 @@ class FakeSplitRepository implements SplitRepository {
   /// How many times [deleteSettlement] has been called.
   int deleteSettlementCalls = 0;
 
-  /// How many times [getBalances] has been called — a cheap "was the whole
-  /// split load re-run" signal for tests pinning a reload (e.g. task 8.1b's
-  /// return-from-group-detail reload), since every `SplitController.load`
-  /// call fetches balances as one of its four parallel requests.
+  int overviewCalls = 0;
   int getBalancesCalls = 0;
 
   /// How many times [archiveGroup] has been called. `gotGroupId` cannot
@@ -142,11 +140,14 @@ class FakeSplitRepository implements SplitRepository {
   }
 
   @override
-  Future<List<Balance>> getGroupBalances(String idToken, String groupId) async {
-    gotIdToken = idToken;
-    gotGroupId = groupId;
-    _maybeThrow();
-    return balancesToReturn;
+  Future<SplitOverview> getSplitOverview(String idToken, {String? groupId}) async {
+    overviewCalls++;
+    final history = await _page(idToken, groupId, null);
+    return SplitOverview(
+      personalBalances: personalBalancesToReturn ?? balancesToReturn,
+      groupBalances: groupId == null ? const [] : balancesToReturn,
+      history: history,
+    );
   }
 
   List<SplitHistoryPage> historyPages = [];
@@ -159,8 +160,10 @@ class FakeSplitRepository implements SplitRepository {
     String idToken, {
     String? groupId,
     required int limit,
-    String? cursor,
-  }) async {
+    required String cursor,
+  }) => _page(idToken, groupId, cursor);
+
+  Future<SplitHistoryPage> _page(String idToken, String? groupId, String? cursor) async {
     gotIdToken = idToken;
     gotGroupId = groupId;
     historyCursors.add(cursor);
@@ -247,14 +250,7 @@ class FakeSplitRepository implements SplitRepository {
     _maybeThrow();
   }
 
-  /// What [getBalances] (the caller's own two-person balances) returns, when
-  /// set — distinct from [balancesToReturn] (which backs [getGroupBalances],
-  /// the per-member-vs-group figures). `GroupDetailController` now calls
-  /// both (design D8), and a test that needs them to disagree — e.g. proving
-  /// the group screen's two sections really read from two different
-  /// endpoints — couldn't otherwise tell them apart. Falls back to
-  /// [balancesToReturn] when unset, so every pre-existing caller that only
-  /// ever set one field keeps working unchanged.
+  /// Set separately when personal and group balances differ.
   List<Balance>? personalBalancesToReturn;
 
   @override
