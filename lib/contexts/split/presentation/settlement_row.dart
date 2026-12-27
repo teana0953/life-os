@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
-import '../../../shared/date/day_format.dart';
 import '../../../shared/widgets/label_value_row.dart';
 import '../../finance/domain/finance_money.dart';
 import '../domain/settlement.dart';
+import 'split_history_time.dart';
 
 /// One repayment row, rendered alongside [SplitExpenseRow] in the split
 /// tab's combined activity list (design.md task 5.1/5.5 — spec's "A
@@ -52,7 +52,7 @@ class SettlementRow extends StatelessWidget {
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
-      subtitle: Text(mediumDateLabelOrDash(context, settlement.day)),
+      subtitle: Text(splitHistoryTime(context, settlement.day, settlement.createdAt)),
       trailing: _canDelete
           ? IconButton(
               key: Key('$keyPrefix-delete-${settlement.id}'),

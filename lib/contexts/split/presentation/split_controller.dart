@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import '../../social/application/friend_use_cases.dart';
 import '../../social/domain/friend.dart';
 import '../../social/domain/social_exceptions.dart';
@@ -10,13 +8,13 @@ import '../application/expense_use_cases.dart';
 import '../application/group_use_cases.dart';
 import '../application/settlement_use_cases.dart';
 import '../domain/balance.dart';
-import '../domain/settlement.dart';
 import '../domain/split_exceptions.dart';
 import '../domain/split_group.dart';
 import '../domain/split_input.dart';
-import '../domain/split_expense.dart';
+import '../domain/split_history.dart';
 import 'settlement_writer.dart';
 import 'split_expense_writer.dart';
+import 'split_history_controller.dart';
 
 enum SplitStatus { loading, loaded, error, needsReauth }
 
@@ -41,17 +39,15 @@ enum SplitError {
 /// is the one to avoid here (a `main.dart` singleton needs an explicit
 /// `_resetControllersOnSignOut` entry, which is exactly the leak this
 /// change must not add another instance of).
-class SplitController extends ChangeNotifier implements SplitExpenseWriter, SettlementWriter {
+class SplitController extends SplitHistoryController implements SplitExpenseWriter, SettlementWriter {
   final GetBalances _getBalances;
   final ListGroups _listGroups;
-  final ListExpenses _listExpenses;
   final CreateExpense _createExpense;
   final UpdateExpense _updateExpense;
   final DeleteExpense _deleteExpense;
   final CreateGroup _createGroup;
   final ListFriends _listFriends;
   final GetProfile _getProfile;
-  final ListSettlements _listSettlements;
   final CreateSettlement _createSettlement;
   final DeleteSettlement _deleteSettlement;
 
@@ -62,16 +58,16 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
   SplitController(
     this._getBalances,
     this._listGroups,
-    this._listExpenses,
+    super.listHistory,
     this._createExpense,
     this._updateExpense,
     this._deleteExpense,
     this._createGroup,
     this._listFriends,
     this._getProfile,
-    this._listSettlements,
     this._createSettlement,
     this._deleteSettlement, {
+    required super.idToken,
     DateTime Function() clock = DateTime.now,
   }) : _clock = clock;
 
@@ -101,8 +97,6 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
 
   List<Balance> balances = [];
   List<SplitGroup> groups = [];
-  List<SplitExpense> expenses = [];
-  List<Settlement> settlements = [];
 
   /// Candidate list for a group-less expense's payer/participants: the
   /// caller's friends (design D5b — reused from the social context's own
@@ -122,21 +116,20 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
   /// version that silently misses the next one added.
   int writeSeq = 0;
 
-  bool _disposed = false;
+  @override
+  bool get canPage => status == SplitStatus.loaded || status == SplitStatus.error;
 
   @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+  void requireReauth() {
+    status = SplitStatus.needsReauth;
   }
 
-  /// The finance shell can be left from any state, including while a request
-  /// is still in flight — at which point this controller is already disposed
-  /// by the time the response lands, and a plain `notifyListeners` would
-  /// throw "used after being disposed". Same guard as `FriendsController`.
-  void _notify() {
-    if (_disposed) return;
-    notifyListeners();
+  @override
+  Future<void> applyRestart(String token, int generation, SplitHistoryPage first) async {
+    final updated = await _getBalances(token);
+    if (!isCurrent(generation)) return;
+    balances = updated;
+    replaceHistory(first);
   }
 
   /// Loads balances, groups, expenses, friend candidates, and the caller's
@@ -144,21 +137,25 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
   /// if it fails, the tab goes straight to an error/reauth state rather
   /// than loading split data under a `null` self id (design D5c).
   Future<void> load(String idToken) async {
+    final generation = beginRefresh();
     status = SplitStatus.loading;
     error = null;
 
     try {
       final profile = await _getProfile(idToken);
+      if (!isCurrent(generation)) return;
       selfUserId = profile.id;
     } on ReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = SplitStatus.needsReauth;
-      _notify();
+      notifyListeners();
       return;
     } catch (_) {
+      if (!isCurrent(generation)) return;
       status = SplitStatus.error;
       error = SplitError.profileFailed;
       reloadFailed = true;
-      _notify();
+      notifyListeners();
       return;
     }
 
@@ -166,34 +163,34 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
       final results = await Future.wait([
         _getBalances(idToken),
         _listGroups(idToken),
-        _listExpenses(idToken),
+        listHistory(idToken),
         _listFriends(idToken),
-        _listSettlements(idToken),
       ]);
+      if (!isCurrent(generation)) return;
       balances = results[0] as List<Balance>;
       groups = results[1] as List<SplitGroup>;
-      expenses = results[2] as List<SplitExpense>;
+      replaceHistory(results[2] as SplitHistoryPage);
       friends = results[3] as List<Friend>;
-      settlements = results[4] as List<Settlement>;
       status = SplitStatus.loaded;
       reloadFailed = false;
       lastLoadedAt = _clock();
     } on SplitReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = SplitStatus.needsReauth;
     } on SocialReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = SplitStatus.needsReauth;
     } catch (_) {
+      if (!isCurrent(generation)) return;
       status = SplitStatus.error;
       error = SplitError.fetchFailed;
       reloadFailed = true;
     }
-    _notify();
+    notifyListeners();
   }
 
-  Future<void> createGroup(String idToken, String name) => _mutate(idToken, () async {
-    await _createGroup(idToken, name);
-    await load(idToken);
-  });
+  Future<void> createGroup(String idToken, String name) =>
+      _mutate(idToken, () => _createGroup(idToken, name));
 
   @override
   Future<void> createExpense(
@@ -206,8 +203,9 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
     required String day,
     required SplitInput split,
     String? categoryName,
-  }) => _mutate(idToken, () async {
-    await _createExpense(
+  }) => _mutate(
+    idToken,
+    () => _createExpense(
       idToken,
       groupId: groupId,
       payerUserId: payerUserId,
@@ -217,9 +215,8 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
       day: day,
       split: split,
       categoryName: categoryName,
-    );
-    await load(idToken);
-  });
+    ),
+  );
 
   @override
   Future<void> updateExpense(
@@ -233,8 +230,9 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
     required String day,
     required SplitInput split,
     String? categoryName,
-  }) => _mutate(idToken, () async {
-    await _updateExpense(
+  }) => _mutate(
+    idToken,
+    () => _updateExpense(
       idToken,
       expenseId,
       groupId: groupId,
@@ -245,15 +243,12 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
       day: day,
       split: split,
       categoryName: categoryName,
-    );
-    await load(idToken);
-  });
+    ),
+  );
 
   @override
-  Future<void> deleteExpense(String idToken, String expenseId) => _mutate(idToken, () async {
-    await _deleteExpense(idToken, expenseId);
-    await load(idToken);
-  });
+  Future<void> deleteExpense(String idToken, String expenseId) =>
+      _mutate(idToken, () => _deleteExpense(idToken, expenseId));
 
   /// Records a repayment (design.md task 4/5). [groupId] is always sent as
   /// `null` regardless of what the caller passes — settling only ever starts
@@ -270,8 +265,9 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
     required String currency,
     required String day,
     String? note,
-  }) => _mutate(idToken, () async {
-    await _createSettlement(
+  }) => _mutate(
+    idToken,
+    () => _createSettlement(
       idToken,
       groupId: null,
       fromUserId: fromUserId,
@@ -280,17 +276,13 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
       currency: currency,
       day: day,
       note: note,
-    );
-    await load(idToken);
-  });
+    ),
+  );
 
   /// Deletes a repayment (design D4 — offered only to its creator or payer;
   /// the screen gates the entry point, this trusts it).
   Future<void> deleteSettlement(String idToken, String settlementId) =>
-      _mutate(idToken, () async {
-        await _deleteSettlement(idToken, settlementId);
-        await load(idToken);
-      });
+      _mutate(idToken, () => _deleteSettlement(idToken, settlementId));
 
   /// Runs a write [action], mapping a reauth failure onto [status] (like
   /// `FinanceController._mutate`) and anything else onto [mutationError] —
@@ -301,15 +293,14 @@ class SplitController extends ChangeNotifier implements SplitExpenseWriter, Sett
   Future<void> _mutate(String idToken, Future<void> Function() action) async {
     try {
       await action();
+      await load(idToken);
       writeSeq++;
-      _notify();
-      return;
     } on SplitReauthenticationRequired {
       status = SplitStatus.needsReauth;
     } catch (e) {
       mutationError = e;
       mutationErrorSeq++;
     }
-    _notify();
+    notifyListeners();
   }
 }

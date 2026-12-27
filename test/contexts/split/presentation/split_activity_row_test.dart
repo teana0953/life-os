@@ -343,7 +343,7 @@ void main() {
       await tester.pumpWidget(_row(_entry(type: SplitActivityType.expenseCreated)));
       final context = tester.element(find.byType(SplitActivityRow));
       expect(
-        find.text('${mediumDateLabelOrDash(context, '2026-08-01')} 10:30'),
+        find.text('${mediumDateLabelOrDash(context, '2026-08-01')} 10:30:00'),
         findsOneWidget,
       );
     });
@@ -352,7 +352,7 @@ void main() {
       final entry = _entry(type: SplitActivityType.settlementCreated, actorIsPayer: true);
       await tester.pumpWidget(_row(entry, selfUserId: 'u-amy'));
       final context = tester.element(find.byType(SplitActivityRow));
-      final time = '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30';
+      final time = '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30:00';
 
       final semantics = tester.widget<Semantics>(
         find.byKey(const Key('split-activity-semantics-a1')),
@@ -391,7 +391,7 @@ void main() {
         _loc.splitActivityRowSemantics(
           _loc.splitActivityExpenseUpdatedYou('Dinner'),
           _loc.splitActivityAmountChangeSpoken('1,500', '2,000'),
-          '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30',
+          '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30:00',
         ),
       );
       // The painted row keeps the arrow — this is a wording for speech, not
@@ -410,7 +410,7 @@ void main() {
         semantics.properties.label,
         _loc.splitActivityRowSemanticsNoAmount(
           _loc.splitActivityGroupArchivedYou('Trip'),
-          '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30',
+          '${mediumDateLabelOrDash(context, '2026-08-01')} 10:30:00',
         ),
       );
     });

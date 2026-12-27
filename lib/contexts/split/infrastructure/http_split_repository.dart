@@ -9,6 +9,7 @@ import '../domain/split_activity.dart';
 import '../domain/split_exceptions.dart';
 import '../domain/split_expense.dart';
 import '../domain/split_group.dart';
+import '../domain/split_history.dart';
 import '../domain/split_input.dart';
 import '../domain/split_repository.dart';
 
@@ -215,26 +216,38 @@ class HttpSplitRepository implements SplitRepository {
   }
 
   @override
-  Future<List<SplitExpense>> listExpenses(
+  Future<SplitHistoryPage> listHistory(
     String idToken, {
     String? groupId,
-    String? withUserId,
+    required int limit,
+    String? cursor,
   }) async {
-    final queryParameters = {
-      if (groupId != null) 'group_id': groupId,
-      if (withUserId != null) 'with': withUserId,
-    };
-    final uri = queryParameters.isEmpty
-        ? Uri.parse('$baseUrl/api/split/expenses')
-        : Uri.parse('$baseUrl/api/split/expenses').replace(queryParameters: queryParameters);
-    final response = await _send(() => client.get(uri, headers: _headers(idToken)));
-    if (response.statusCode != 200) _throwForSplitError(response);
-    return _decode(
-      response,
-      (json) => (json['expenses'] as List)
-          .map((e) => SplitExpense.fromJson(e as Map<String, dynamic>))
-          .toList(),
+    final uri = Uri.parse('$baseUrl/api/split/history').replace(
+      queryParameters: {
+        'limit': '$limit',
+        if (groupId != null) 'group_id': groupId,
+        if (cursor != null) 'cursor': cursor,
+      },
     );
+    final response = await _send(() => client.get(uri, headers: _headers(idToken)));
+    if (response.statusCode == 409 && _errorCode(response) == 'history_changed') {
+      throw const SplitHistoryChanged();
+    }
+    if (response.statusCode != 200) _throwForSplitError(response);
+    return _decode(response, (json) {
+      final entries = (json['entries'] as List).cast<Map<String, dynamic>>();
+      return SplitHistoryPage(
+        entries: entries.map((entry) {
+          final data = entry['data'] as Map<String, dynamic>;
+          return switch (entry['type']) {
+            'expense' => SplitHistoryExpense(SplitExpense.fromJson(data)),
+            'settlement' when groupId == null => SplitHistorySettlement(Settlement.fromJson(data)),
+            _ => throw const SplitFetchFailure(),
+          };
+        }).toList(),
+        nextCursor: json['next_cursor'] as String?,
+      );
+    });
   }
 
   Map<String, dynamic> _expenseBody({
@@ -391,29 +404,6 @@ class HttpSplitRepository implements SplitRepository {
     );
     if (response.statusCode != 201) _throwForSplitError(response);
     return _decode(response, Settlement.fromJson);
-  }
-
-  @override
-  Future<List<Settlement>> listSettlements(
-    String idToken, {
-    String? groupId,
-    String? withUserId,
-  }) async {
-    final queryParameters = {
-      if (groupId != null) 'group_id': groupId,
-      if (withUserId != null) 'with': withUserId,
-    };
-    final uri = queryParameters.isEmpty
-        ? Uri.parse('$baseUrl/api/split/settlements')
-        : Uri.parse('$baseUrl/api/split/settlements').replace(queryParameters: queryParameters);
-    final response = await _send(() => client.get(uri, headers: _headers(idToken)));
-    if (response.statusCode != 200) _throwForSplitError(response);
-    return _decode(
-      response,
-      (json) => (json['settlements'] as List)
-          .map((e) => Settlement.fromJson(e as Map<String, dynamic>))
-          .toList(),
-    );
   }
 
   @override

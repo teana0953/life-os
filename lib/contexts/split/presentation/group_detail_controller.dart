@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import '../../social/application/friend_use_cases.dart';
 import '../../social/domain/friend.dart';
 import '../../social/domain/social_exceptions.dart';
@@ -12,11 +10,12 @@ import '../application/settlement_use_cases.dart';
 import '../domain/balance.dart';
 import '../domain/group_member.dart';
 import '../domain/split_exceptions.dart';
-import '../domain/split_expense.dart';
+import '../domain/split_history.dart';
 import '../domain/split_group.dart';
 import '../domain/split_input.dart';
 import 'settlement_writer.dart';
 import 'split_expense_writer.dart';
+import 'split_history_controller.dart';
 
 enum GroupDetailStatus { loading, loaded, error, needsReauth }
 
@@ -38,10 +37,9 @@ enum GroupDetailError {
 /// (`initState`/`dispose`) — every controller in this context is, per
 /// design.md, to avoid the app-lifetime-singleton leak `NetWorthController`
 /// has to work around with an explicit sign-out reset.
-class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter, SettlementWriter {
+class GroupDetailController extends SplitHistoryController implements SplitExpenseWriter, SettlementWriter {
   final GetGroup _getGroup;
   final GetGroupBalances _getGroupBalances;
-  final ListExpenses _listExpenses;
   final AddGroupMember _addGroupMember;
   final ArchiveGroup _archiveGroup;
   final CreateExpense _createExpense;
@@ -59,7 +57,7 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
   GroupDetailController(
     this._getGroup,
     this._getGroupBalances,
-    this._listExpenses,
+    super.listHistory,
     this._addGroupMember,
     this._archiveGroup,
     this._createExpense,
@@ -68,8 +66,9 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
     this._listFriends,
     this._getProfile,
     this._getPersonalBalances,
-    this._createSettlement,
-  );
+    this._createSettlement, {
+    required super.idToken,
+  });
 
   GroupDetailStatus status = GroupDetailStatus.loading;
   GroupDetailError? error;
@@ -88,7 +87,6 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
   /// Each member's net against the whole group, including the caller
   /// (design D2 — not the two-person "owed to me" sign convention).
   List<Balance> groupBalances = [];
-  List<SplitExpense> expenses = [];
 
   /// The caller's own two-person balances, filtered by the screen (not
   /// here) to this group's members (design D8 — "your balance with each
@@ -105,38 +103,46 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
   @override
   int mutationErrorSeq = 0;
 
-  bool _disposed = false;
+  @override
+  bool get canPage => status == GroupDetailStatus.loaded || status == GroupDetailStatus.error;
 
   @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+  void requireReauth() {
+    status = GroupDetailStatus.needsReauth;
   }
 
-  /// The screen can be left from any state, including while a request is
-  /// still in flight — at which point this controller is already disposed by
-  /// the time the response lands, and a plain `notifyListeners` would throw
-  /// "used after being disposed". Same guard as `FriendsController`.
-  void _notify() {
-    if (_disposed) return;
-    notifyListeners();
+  @override
+  Future<void> applyRestart(String token, int generation, SplitHistoryPage first) async {
+    final groupId = group!.id;
+    final updated = await Future.wait([
+      _getGroupBalances(token, groupId),
+      _getPersonalBalances(token),
+    ]);
+    if (!isCurrent(generation)) return;
+    groupBalances = updated[0];
+    personalBalances = updated[1];
+    replaceHistory(first, groupId: groupId);
   }
 
   Future<void> load(String idToken, String groupId) async {
+    final generation = beginRefresh(groupId: groupId);
     status = GroupDetailStatus.loading;
     error = null;
 
     try {
       final profile = await _getProfile(idToken);
+      if (!isCurrent(generation)) return;
       selfUserId = profile.id;
     } on ReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = GroupDetailStatus.needsReauth;
-      _notify();
+      notifyListeners();
       return;
     } catch (_) {
+      if (!isCurrent(generation)) return;
       status = GroupDetailStatus.error;
       error = GroupDetailError.profileFailed;
-      _notify();
+      notifyListeners();
       return;
     }
 
@@ -144,39 +150,38 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
       final results = await Future.wait([
         _getGroup(idToken, groupId),
         _getGroupBalances(idToken, groupId),
-        _listExpenses(idToken, groupId: groupId),
+        listHistory(idToken, groupId: groupId),
         _listFriends(idToken),
         _getPersonalBalances(idToken),
       ]);
+      if (!isCurrent(generation)) return;
       final fetched = results[0] as ({SplitGroup group, List<GroupMember> members});
       group = fetched.group;
       members = fetched.members;
       groupBalances = results[1] as List<Balance>;
-      expenses = results[2] as List<SplitExpense>;
+      replaceHistory(results[2] as SplitHistoryPage, groupId: groupId);
       friends = results[3] as List<Friend>;
       personalBalances = results[4] as List<Balance>;
       status = GroupDetailStatus.loaded;
     } on SplitReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = GroupDetailStatus.needsReauth;
     } on SocialReauthenticationRequired {
+      if (!isCurrent(generation)) return;
       status = GroupDetailStatus.needsReauth;
     } catch (_) {
+      if (!isCurrent(generation)) return;
       status = GroupDetailStatus.error;
       error = GroupDetailError.fetchFailed;
     }
-    _notify();
+    notifyListeners();
   }
 
   Future<void> addMember(String idToken, String groupId, String userId) =>
-      _mutate(idToken, groupId, () async {
-        await _addGroupMember(idToken, groupId, userId);
-        await load(idToken, groupId);
-      });
+      _mutate(idToken, groupId, () => _addGroupMember(idToken, groupId, userId));
 
-  Future<void> archive(String idToken, String groupId) => _mutate(idToken, groupId, () async {
-    await _archiveGroup(idToken, groupId);
-    await load(idToken, groupId);
-  });
+  Future<void> archive(String idToken, String groupId) =>
+      _mutate(idToken, groupId, () => _archiveGroup(idToken, groupId));
 
   @override
   Future<void> createExpense(
@@ -189,8 +194,10 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
     required String day,
     required SplitInput split,
     String? categoryName,
-  }) => _mutate(idToken, groupId!, () async {
-    await _createExpense(
+  }) => _mutate(
+    idToken,
+    groupId!,
+    () => _createExpense(
       idToken,
       groupId: groupId,
       payerUserId: payerUserId,
@@ -200,9 +207,8 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
       day: day,
       split: split,
       categoryName: categoryName,
-    );
-    await load(idToken, groupId);
-  });
+    ),
+  );
 
   @override
   Future<void> updateExpense(
@@ -216,8 +222,10 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
     required String day,
     required SplitInput split,
     String? categoryName,
-  }) => _mutate(idToken, groupId ?? group!.id, () async {
-    await _updateExpense(
+  }) => _mutate(
+    idToken,
+    groupId ?? group!.id,
+    () => _updateExpense(
       idToken,
       expenseId,
       groupId: groupId,
@@ -228,16 +236,12 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
       day: day,
       split: split,
       categoryName: categoryName,
-    );
-    await load(idToken, groupId ?? group!.id);
-  });
+    ),
+  );
 
   @override
   Future<void> deleteExpense(String idToken, String expenseId) =>
-      _mutate(idToken, group!.id, () async {
-        await _deleteExpense(idToken, expenseId);
-        await load(idToken, group!.id);
-      });
+      _mutate(idToken, group!.id, () => _deleteExpense(idToken, expenseId));
 
   /// Settles a two-person balance with one of this group's members (design
   /// D8) — reachable from the "your balance with each member" section.
@@ -257,8 +261,10 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
     required String currency,
     required String day,
     String? note,
-  }) => _mutate(idToken, group!.id, () async {
-    await _createSettlement(
+  }) => _mutate(
+    idToken,
+    group!.id,
+    () => _createSettlement(
       idToken,
       groupId: null,
       fromUserId: fromUserId,
@@ -267,13 +273,13 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
       currency: currency,
       day: day,
       note: note,
-    );
-    await load(idToken, group!.id);
-  });
+    ),
+  );
 
   Future<void> _mutate(String idToken, String groupId, Future<void> Function() action) async {
     try {
       await action();
+      await load(idToken, groupId);
       return;
     } on SplitReauthenticationRequired {
       status = GroupDetailStatus.needsReauth;
@@ -281,6 +287,6 @@ class GroupDetailController extends ChangeNotifier implements SplitExpenseWriter
       mutationError = e;
       mutationErrorSeq++;
     }
-    _notify();
+    notifyListeners();
   }
 }

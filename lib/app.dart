@@ -47,6 +47,7 @@ import 'contexts/split/application/activity_use_cases.dart';
 import 'contexts/split/application/balance_use_cases.dart';
 import 'contexts/split/application/expense_use_cases.dart';
 import 'contexts/split/application/group_use_cases.dart';
+import 'contexts/split/application/list_split_history.dart';
 import 'contexts/split/application/settlement_use_cases.dart';
 import 'contexts/split/presentation/group_detail_screen.dart';
 import 'contexts/split/presentation/split_tab_dependencies.dart';
@@ -262,7 +263,7 @@ class App extends StatefulWidget {
   final GetGroupBalances splitGetGroupBalances;
   final AddGroupMember splitAddGroupMember;
   final ArchiveGroup splitArchiveGroup;
-  final ListExpenses splitListExpenses;
+  final ListSplitHistory splitListHistory;
   final CreateExpense splitCreateExpense;
   final UpdateExpense splitUpdateExpense;
   final DeleteExpense splitDeleteExpense;
@@ -280,7 +281,6 @@ class App extends StatefulWidget {
   /// the split tab (`SplitTabDependencies`) and a group's own person-to-
   /// person section (`GroupDetailScreen`), since both settle a two-person
   /// balance the same way (design D0).
-  final ListSettlements splitListSettlements;
   final CreateSettlement splitCreateSettlement;
   final DeleteSettlement splitDeleteSettlement;
   final ListActivity splitListActivity;
@@ -369,13 +369,12 @@ class App extends StatefulWidget {
     required this.splitGetGroupBalances,
     required this.splitAddGroupMember,
     required this.splitArchiveGroup,
-    required this.splitListExpenses,
+    required this.splitListHistory,
     required this.splitCreateExpense,
     required this.splitUpdateExpense,
     required this.splitDeleteExpense,
     required this.splitGetProfile,
     required this.listFinanceCategories,
-    required this.splitListSettlements,
     required this.splitCreateSettlement,
     required this.splitDeleteSettlement,
     required this.splitListActivity,
@@ -1060,14 +1059,13 @@ class _AppState extends State<App> {
                 split: SplitTabDependencies(
                   getBalances: widget.splitGetBalances,
                   listGroups: widget.splitListGroups,
-                  listExpenses: widget.splitListExpenses,
+                  listHistory: widget.splitListHistory,
                   createExpense: widget.splitCreateExpense,
                   updateExpense: widget.splitUpdateExpense,
                   deleteExpense: widget.splitDeleteExpense,
                   createGroup: widget.splitCreateGroup,
                   listFriends: widget.listFriends,
                   getProfile: widget.splitGetProfile,
-                  listSettlements: widget.splitListSettlements,
                   createSettlement: widget.splitCreateSettlement,
                   deleteSettlement: widget.splitDeleteSettlement,
                   listActivity: widget.splitListActivity,
@@ -1102,7 +1100,7 @@ class _AppState extends State<App> {
                       key: ValueKey(groupId),
                       getGroup: widget.splitGetGroup,
                       getGroupBalances: widget.splitGetGroupBalances,
-                      listExpenses: widget.splitListExpenses,
+                      listHistory: widget.splitListHistory,
                       addGroupMember: widget.splitAddGroupMember,
                       archiveGroup: widget.splitArchiveGroup,
                       createExpense: widget.splitCreateExpense,

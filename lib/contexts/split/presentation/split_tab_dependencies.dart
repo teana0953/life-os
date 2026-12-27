@@ -6,6 +6,7 @@ import '../application/activity_use_cases.dart';
 import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
 import '../application/group_use_cases.dart';
+import '../application/list_split_history.dart';
 import '../application/settlement_use_cases.dart';
 
 /// Everything `FinanceScaffold` needs to wire the 分帳 tab, bundled into one
@@ -22,14 +23,13 @@ import '../application/settlement_use_cases.dart';
 class SplitTabDependencies {
   final GetBalances getBalances;
   final ListGroups listGroups;
-  final ListExpenses listExpenses;
+  final ListSplitHistory listHistory;
   final CreateExpense createExpense;
   final UpdateExpense updateExpense;
   final DeleteExpense deleteExpense;
   final CreateGroup createGroup;
   final ListFriends listFriends;
   final GetProfile getProfile;
-  final ListSettlements listSettlements;
   final CreateSettlement createSettlement;
   final DeleteSettlement deleteSettlement;
 
@@ -59,14 +59,13 @@ class SplitTabDependencies {
   const SplitTabDependencies({
     required this.getBalances,
     required this.listGroups,
-    required this.listExpenses,
+    required this.listHistory,
     required this.createExpense,
     required this.updateExpense,
     required this.deleteExpense,
     required this.createGroup,
     required this.listFriends,
     required this.getProfile,
-    required this.listSettlements,
     required this.createSettlement,
     required this.deleteSettlement,
     required this.listActivity,

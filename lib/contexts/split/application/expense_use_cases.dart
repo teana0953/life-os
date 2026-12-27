@@ -2,16 +2,6 @@ import '../domain/split_expense.dart';
 import '../domain/split_input.dart';
 import '../domain/split_repository.dart';
 
-/// Use case: list expenses, optionally filtered by group or counterparty.
-class ListExpenses {
-  final SplitRepository _repository;
-
-  ListExpenses(this._repository);
-
-  Future<List<SplitExpense>> call(String idToken, {String? groupId, String? withUserId}) =>
-      _repository.listExpenses(idToken, groupId: groupId, withUserId: withUserId);
-}
-
 class CreateExpense {
   final SplitRepository _repository;
 

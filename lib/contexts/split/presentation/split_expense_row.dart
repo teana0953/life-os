@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
-import '../../../shared/date/day_format.dart';
 import '../../../shared/widgets/label_value_row.dart';
 import '../../finance/domain/finance_money.dart';
 import '../domain/split_expense.dart';
+import 'split_history_time.dart';
 
 /// One expense row, shared by the split tab's recent-expenses list and a
 /// group's own expense list — one implementation so the two can't drift.
@@ -78,7 +78,7 @@ class SplitExpenseRow extends StatelessWidget {
             key: Key('$keyPrefix-payer-${expense.id}'),
             loc.splitExpensePaidBy(
               expense.payerDisplayName ?? loc.splitUnknownMember,
-              mediumDateLabelOrDash(context, expense.day),
+              splitHistoryTime(context, expense.day, expense.createdAt),
             ),
           ),
           if (ownShare != null)

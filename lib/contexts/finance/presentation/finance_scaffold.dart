@@ -146,16 +146,16 @@ class _FinanceScaffoldState extends State<FinanceScaffold> {
     _splitController = SplitController(
       widget.split.getBalances,
       widget.split.listGroups,
-      widget.split.listExpenses,
+      widget.split.listHistory,
       widget.split.createExpense,
       widget.split.updateExpense,
       widget.split.deleteExpense,
       widget.split.createGroup,
       widget.split.listFriends,
       widget.split.getProfile,
-      widget.split.listSettlements,
       widget.split.createSettlement,
       widget.split.deleteSettlement,
+      idToken: _idToken,
       clock: widget.clock,
     )..addListener(_onSplitChanged);
     _splitActivityController = SplitActivityController(

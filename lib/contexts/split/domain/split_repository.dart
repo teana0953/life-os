@@ -4,6 +4,7 @@ import 'settlement.dart';
 import 'split_activity.dart';
 import 'split_expense.dart';
 import 'split_group.dart';
+import 'split_history.dart';
 import 'split_input.dart';
 
 /// Port covering groups, expenses and balances (contract frozen in
@@ -36,10 +37,11 @@ abstract class SplitRepository {
   /// (design D2 — not the same sign convention as [getBalances]).
   Future<List<Balance>> getGroupBalances(String idToken, String groupId);
 
-  Future<List<SplitExpense>> listExpenses(
+  Future<SplitHistoryPage> listHistory(
     String idToken, {
     String? groupId,
-    String? withUserId,
+    required int limit,
+    String? cursor,
   });
 
   Future<SplitExpense> createExpense(
@@ -90,12 +92,6 @@ abstract class SplitRepository {
     required String currency,
     required String day,
     String? note,
-  });
-
-  Future<List<Settlement>> listSettlements(
-    String idToken, {
-    String? groupId,
-    String? withUserId,
   });
 
   /// Only the settlement's creator or its payer (`fromUserId`) may delete

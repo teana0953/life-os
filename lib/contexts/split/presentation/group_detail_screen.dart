@@ -17,11 +17,14 @@ import '../../user/application/get_profile.dart';
 import '../application/balance_use_cases.dart';
 import '../application/expense_use_cases.dart';
 import '../application/group_use_cases.dart';
+import '../application/list_split_history.dart';
 import '../application/settlement_use_cases.dart';
 import '../domain/balance.dart';
 import '../domain/split_expense.dart';
 import '../domain/split_group.dart';
+import '../domain/split_history.dart';
 import 'group_detail_controller.dart';
+import 'split_history_list.dart';
 import 'settle_up_sheet.dart';
 import 'split_error_text.dart';
 import 'split_expense_row.dart';
@@ -39,7 +42,7 @@ import '../../../shared/auth/id_token_provider.dart';
 class GroupDetailScreen extends StatefulWidget {
   final GetGroup getGroup;
   final GetGroupBalances getGroupBalances;
-  final ListExpenses listExpenses;
+  final ListSplitHistory listHistory;
   final AddGroupMember addGroupMember;
   final ArchiveGroup archiveGroup;
   final CreateExpense createExpense;
@@ -75,7 +78,7 @@ class GroupDetailScreen extends StatefulWidget {
     super.key,
     required this.getGroup,
     required this.getGroupBalances,
-    required this.listExpenses,
+    required this.listHistory,
     required this.addGroupMember,
     required this.archiveGroup,
     required this.createExpense,
@@ -111,7 +114,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _controller = GroupDetailController(
       widget.getGroup,
       widget.getGroupBalances,
-      widget.listExpenses,
+      widget.listHistory,
       widget.addGroupMember,
       widget.archiveGroup,
       widget.createExpense,
@@ -121,6 +124,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       widget.getProfile,
       widget.getBalances,
       widget.createSettlement,
+      idToken: _idToken,
     );
     _controller.addListener(_onChanged);
     _load();
@@ -397,9 +401,19 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
+            child: SplitHistoryList(
+              controller: _controller,
+              rowBuilder: (entry) {
+                final expense = (entry as SplitHistoryExpense).expense;
+                return SplitExpenseRow(
+                  expense: expense,
+                  selfUserId: selfUserId,
+                  keyPrefix: 'split-group-expense',
+                  onEdit: () => _openExpenseSheet(editing: expense),
+                );
+              },
+              padding: EdgeInsets.fromLTRB(20, 20, 20, archived ? 20 : 88),
+              header: [
                 Row(
                   children: [
                     Expanded(
@@ -464,10 +478,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                   memberIds: _controller.members.map((m) => m.userId).where((id) => id != selfUserId).toSet(),
                   onSettleUp: _openSettleUpSheet,
                 ),
+                if (isCreator && !archived) ...[
+                  const SizedBox(height: 20),
+                  OutlinedButton(
+                    key: const Key('split-archive-button'),
+                    onPressed: _confirmArchive,
+                    child: Text(loc.splitArchiveButton),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Text(loc.splitGroupExpensesTitle, style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                if (_controller.expenses.isEmpty)
+                if (_controller.history.isEmpty)
                   // Tier 2: the Expenses section of a group page that still
                   // shows its members and balances above. Gains the muted
                   // colour and the centring.
@@ -477,30 +499,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                       stateKey: const Key('split-group-no-expenses'),
                       text: loc.splitGroupNoExpensesYet,
                     ),
-                  )
-                else
-                  LedgeCard(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      children: [
-                        for (final expense in _controller.expenses)
-                          SplitExpenseRow(
-                            expense: expense,
-                            selfUserId: selfUserId,
-                            keyPrefix: 'split-group-expense',
-                            onEdit: () => _openExpenseSheet(editing: expense),
-                          ),
-                      ],
-                    ),
                   ),
-                if (isCreator && !archived) ...[
-                  const SizedBox(height: 20),
-                  OutlinedButton(
-                    key: const Key('split-archive-button'),
-                    onPressed: _confirmArchive,
-                    child: Text(loc.splitArchiveButton),
-                  ),
-                ],
               ],
             ),
           ),

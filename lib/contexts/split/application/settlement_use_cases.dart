@@ -28,16 +28,6 @@ class CreateSettlement {
   );
 }
 
-/// Use case: list settlements, optionally filtered by group or counterparty.
-class ListSettlements {
-  final SplitRepository _repository;
-
-  ListSettlements(this._repository);
-
-  Future<List<Settlement>> call(String idToken, {String? groupId, String? withUserId}) =>
-      _repository.listSettlements(idToken, groupId: groupId, withUserId: withUserId);
-}
-
 /// Use case: delete a settlement (only the creator or payer may).
 class DeleteSettlement {
   final SplitRepository _repository;

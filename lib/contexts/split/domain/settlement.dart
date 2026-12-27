@@ -18,6 +18,7 @@ class Settlement {
   final int amount;
   final String currency;
   final String day;
+  final String createdAt;
   final String? note;
   final String createdByUserId;
 
@@ -31,6 +32,7 @@ class Settlement {
     required this.amount,
     required this.currency,
     required this.day,
+    required this.createdAt,
     required this.note,
     required this.createdByUserId,
   });
@@ -50,6 +52,7 @@ class Settlement {
         amount: json['amount'] as int,
         currency: json['currency'] as String,
         day: json['day'] as String,
+        createdAt: json['created_at'] as String,
         note: json['note'] as String?,
         createdByUserId: json['created_by_user_id'] as String,
       );

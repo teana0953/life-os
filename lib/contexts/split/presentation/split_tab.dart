@@ -10,11 +10,13 @@ import '../../finance/domain/finance_money.dart';
 import '../domain/balance.dart';
 import '../domain/settlement.dart';
 import '../domain/split_expense.dart';
+import '../domain/split_history.dart';
 import 'settlement_row.dart';
 import 'split_activity_controller.dart';
 import 'split_activity_section.dart';
 import 'split_controller.dart';
 import 'split_expense_row.dart';
+import 'split_history_list.dart';
 
 /// Which of the tab's two sections is showing.
 enum SplitSection {
@@ -232,24 +234,17 @@ class _SplitTabState extends State<SplitTab> {
           }
         }
 
-        // The recent-activity list combines expenses and repayments (design
-        // D5 — repayments must appear alongside expenses, distinguishably),
-        // most recent day first.
-        final activity = <_ActivityEntry>[
-          for (final expense in widget.controller.expenses) _ActivityEntry.expense(expense),
-          for (final settlement in widget.controller.settlements) _ActivityEntry.settlement(settlement),
-        ]..sort((a, b) => b.day.compareTo(a.day));
-
+        final activity = widget.controller.history;
         final isEmpty =
             widget.controller.balances.isEmpty &&
             widget.controller.groups.isEmpty &&
-            widget.controller.expenses.isEmpty &&
-            widget.controller.settlements.isEmpty;
+            activity.isEmpty &&
+            !widget.controller.hasMore;
 
         // A failed refresh over kept data is exactly `NetWorthTab`'s
         // `reloadFailed`/[StaleNotice] case: the content on screen is still
         // good, only older than the reader thinks. Pinned above the
-        // [RefreshIndicator], not inside the [ListView], so it stays visible
+        // [RefreshIndicator], outside the scroll view, so it stays visible
         // regardless of scroll position (mirrors `SplitActivitySection`'s
         // placement of its own [StaleNotice]).
         final staleNotice = StaleNotice(
@@ -271,12 +266,27 @@ class _SplitTabState extends State<SplitTab> {
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: widget.onRefresh,
-                      child: ListView(
+                      child: SplitHistoryList(
+                        controller: widget.controller,
+                        rowBuilder: (entry) => switch (entry) {
+                          SplitHistoryExpense(:final expense) => SplitExpenseRow(
+                            expense: expense,
+                            selfUserId: widget.controller.selfUserId,
+                            keyPrefix: 'split-expense',
+                            onEdit: () => widget.onEditExpense(expense),
+                          ),
+                          SplitHistorySettlement(:final settlement) => SettlementRow(
+                            settlement: settlement,
+                            selfUserId: widget.controller.selfUserId,
+                            keyPrefix: 'split-settlement',
+                            onDelete: () => widget.onDeleteSettlement(settlement),
+                          ),
+                        },
                         // Always scrollable so a near-empty overview still
                         // takes the overscroll the refresh gesture needs.
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(20),
-                        children: [
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 88),
+                        header: [
                           LastLoadedLabel(
                             lastLoadedAt: widget.controller.lastLoadedAt,
                           ),
@@ -420,38 +430,6 @@ class _SplitTabState extends State<SplitTab> {
                                   stateKey: const Key('split-no-activity'),
                                   text: loc.splitNoActivityYet,
                                 ),
-                              )
-                            else
-                              LedgeCard(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
-                                ),
-                                child: Column(
-                                  children: [
-                                    for (final entry in activity)
-                                      entry.expense != null
-                                          ? SplitExpenseRow(
-                                              expense: entry.expense!,
-                                              selfUserId:
-                                                  widget.controller.selfUserId,
-                                              keyPrefix: 'split-expense',
-                                              onEdit: () =>
-                                                  widget.onEditExpense(
-                                                    entry.expense!,
-                                                  ),
-                                            )
-                                          : SettlementRow(
-                                              settlement: entry.settlement!,
-                                              selfUserId:
-                                                  widget.controller.selfUserId,
-                                              keyPrefix: 'split-settlement',
-                                              onDelete: () =>
-                                                  widget.onDeleteSettlement(
-                                                    entry.settlement!,
-                                                  ),
-                                            ),
-                                  ],
-                                ),
                               ),
                           ],
                         ],
@@ -564,24 +542,6 @@ class _BalanceCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One entry in the split tab's combined recent-activity list — either an
-/// expense or a settlement, never both (design.md task 5.1). A sealed-ish
-/// pair of nullable fields rather than a class hierarchy: the list is built
-/// and sorted in one place ([SplitTab.build]) and this only needs to carry
-/// enough to render the right row and sort by day.
-class _ActivityEntry {
-  final SplitExpense? expense;
-  final Settlement? settlement;
-
-  const _ActivityEntry._(this.expense, this.settlement);
-
-  factory _ActivityEntry.expense(SplitExpense expense) => _ActivityEntry._(expense, null);
-
-  factory _ActivityEntry.settlement(Settlement settlement) => _ActivityEntry._(null, settlement);
-
-  String get day => expense?.day ?? settlement!.day;
 }
 
 class _EmptyState extends StatelessWidget {

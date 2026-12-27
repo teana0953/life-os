@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/finance/domain/finance_money.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
 import 'package:life_os/contexts/split/domain/settlement.dart';
 import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
 import 'package:life_os/contexts/split/domain/split_share.dart';
 import 'package:life_os/contexts/split/presentation/split_activity_controller.dart';
@@ -18,6 +21,7 @@ import 'package:life_os/contexts/split/presentation/split_controller.dart';
 import 'package:life_os/contexts/split/presentation/split_tab.dart';
 import 'package:life_os/contexts/user/application/get_profile.dart';
 import 'package:life_os/l10n/generated/app_localizations.dart';
+import 'package:life_os/shared/date/day_format.dart';
 import 'package:life_os/shared/widgets/empty_state.dart';
 import 'package:life_os/shared/widgets/last_loaded_label.dart';
 
@@ -25,23 +29,23 @@ import '../../../support/l10n_test_app.dart';
 import '../support/fake_split_repository.dart';
 import '../support/split_presentation_fakes.dart';
 
-SplitController _controller({DateTime Function()? clock}) {
-  final repo = FakeSplitRepository();
-  final profileRepo = FakeProfileRepository();
+SplitController _controller({DateTime Function()? clock, FakeSplitRepository? repository}) {
+  final repo = repository ?? FakeSplitRepository();
+  final profileRepo = FakeProfileRepository()..profileToReturn = testProfile();
   final socialRepo = FakeSocialRepositoryForSplit();
   return SplitController(
     GetBalances(repo),
     ListGroups(repo),
-    ListExpenses(repo),
+    ListSplitHistory(repo),
     CreateExpense(repo),
     UpdateExpense(repo),
     DeleteExpense(repo),
     CreateGroup(repo),
     ListFriends(socialRepo),
     GetProfile(profileRepo),
-    ListSettlements(repo),
     CreateSettlement(repo),
     DeleteSettlement(repo),
+    idToken: () async => 'tok',
     clock: clock ?? DateTime.now,
   );
 }
@@ -132,6 +136,46 @@ SplitTab _tab(SplitController controller) => SplitTab(
 );
 
 void main() {
+  testWidgets('loads the next page near the end, then stops when there is no cursor', (tester) async {
+    final repo = FakeSplitRepository()
+      ..historyPages = [
+        SplitHistoryPage(
+          entries: [
+            for (int i = 0; i < 20; i++)
+              SplitHistoryExpense(_expense(id: 'e$i', createdByUserId: 'a', payerUserId: 'b')),
+          ],
+          nextCursor: 'next',
+        ),
+        SplitHistoryPage(
+          entries: [
+            for (int i = 20; i < 40; i++)
+              SplitHistoryExpense(_expense(id: 'e$i', createdByUserId: 'a', payerUserId: 'b')),
+          ],
+          nextCursor: 'last',
+        ),
+        SplitHistoryPage(
+          entries: [SplitHistoryExpense(_expense(id: 'last', createdByUserId: 'a', payerUserId: 'b'))],
+          nextCursor: null,
+        ),
+      ];
+    final controller = _controller(repository: repo);
+    await controller.load('tok');
+    await tester.pumpWidget(l10nTestApp(
+      home: Scaffold(body: ListenableBuilder(listenable: controller, builder: (_, _) => _tab(controller))),
+    ));
+    await tester.pumpAndSettle();
+    expect(repo.historyCursors, [null]);
+    expect(find.byKey(const Key('split-expense-row-e19'), skipOffstage: false), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(repo.historyCursors, [null, 'next']);
+    expect(find.byKey(const Key('split-expense-row-e39'), skipOffstage: false), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(repo.historyCursors, [null, 'next', 'last']);
+    expect(find.byKey(const Key('split-expense-row-last')), findsOneWidget);
+  });
+
   group('SplitTab — 總覽 pull to refresh (#198)', () {
     SplitController loaded({DateTime? at}) => _controller()
       ..status = SplitStatus.loaded
@@ -713,7 +757,7 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..expenses = [
+        ..history = [
           _expense(
             id: 'e1',
             createdByUserId: 'other',
@@ -724,7 +768,7 @@ void main() {
               SplitShare(userId: 'other', displayName: 'Dana Paidforit', amount: 600),
             ],
           ),
-        ];
+        ].map(SplitHistoryExpense.new).toList();
 
       await tester.pumpWidget(
         _wrap(
@@ -763,14 +807,14 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..expenses = [
+        ..history = [
           _expense(
             id: 'e1',
             createdByUserId: 'ghost-uuid-123',
             payerUserId: 'ghost-uuid-123',
             payerDisplayName: null,
           ),
-        ];
+        ].map(SplitHistoryExpense.new).toList();
 
       await tester.pumpWidget(
         _wrap(
@@ -892,10 +936,10 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..expenses = [
+        ..history = [
           _expense(id: 'e-mine', createdByUserId: 'self-1', payerUserId: 'other'),
           _expense(id: 'e-not-mine', createdByUserId: 'other', payerUserId: 'other2'),
-        ];
+        ].map(SplitHistoryExpense.new).toList();
 
       await tester.pumpWidget(
         _wrap(
@@ -1095,6 +1139,7 @@ void main() {
       String createdByUserId = 'other',
       String day = '2026-08-03',
     }) => Settlement(
+      createdAt: '2026-08-02T00:00:07.981Z',
       id: id,
       groupId: null,
       fromUserId: fromUserId,
@@ -1114,7 +1159,7 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..settlements = [settlement()];
+        ..history = [SplitHistorySettlement(settlement())];
 
       await tester.pumpWidget(
         _wrap(
@@ -1143,13 +1188,17 @@ void main() {
       final loc = lookupAppLocalizations(const Locale('en'));
       expect(find.byKey(const Key('split-settlement-row-s1')), findsOneWidget);
       expect(find.text(loc.splitSettlementRow('Bo', 'Self')), findsOneWidget);
+      final context = tester.element(find.byKey(const Key('split-settlement-row-s1')));
+      final day = mediumDateLabelOrDash(context, settlement().day);
+      final time = DateFormat('HH:mm:ss').format(DateTime.parse(settlement().createdAt).toLocal());
+      expect(find.text('$day $time'), findsOneWidget);
     });
 
     testWidgets('delete is offered to the creator', (tester) async {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..settlements = [settlement(createdByUserId: 'self-1', fromUserId: 'other')];
+        ..history = [SplitHistorySettlement(settlement(createdByUserId: 'self-1', fromUserId: 'other'))];
 
       await tester.pumpWidget(
         _wrap(
@@ -1182,7 +1231,7 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..settlements = [settlement(createdByUserId: 'other', fromUserId: 'self-1')];
+        ..history = [SplitHistorySettlement(settlement(createdByUserId: 'other', fromUserId: 'self-1'))];
 
       await tester.pumpWidget(
         _wrap(
@@ -1217,7 +1266,7 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..settlements = [settlement(createdByUserId: 'other', fromUserId: 'other', toUserId: 'self-1')];
+        ..history = [SplitHistorySettlement(settlement(createdByUserId: 'other', fromUserId: 'other', toUserId: 'self-1'))];
 
       await tester.pumpWidget(
         _wrap(
@@ -1253,7 +1302,7 @@ void main() {
       final controller = _controller()
         ..status = SplitStatus.loaded
         ..selfUserId = 'self-1'
-        ..settlements = [settlement(createdByUserId: 'self-1')];
+        ..history = [SplitHistorySettlement(settlement(createdByUserId: 'self-1'))];
       Settlement? deleted;
 
       await tester.pumpWidget(

@@ -23,23 +23,6 @@ void main() {
     updatedAt: '2026-08-02T00:00:00.000Z',
   );
 
-  test('ListExpenses forwards the group/with filters', () async {
-    final repository = FakeSplitRepository()..expensesToReturn = const [expense];
-
-    final expenses = await ListExpenses(repository)('token-1', groupId: 'g1', withUserId: 'u2');
-
-    expect(repository.gotIdToken, 'token-1');
-    expect(repository.gotGroupId, 'g1');
-    expect(repository.gotWithUserId, 'u2');
-    expect(expenses.single.id, 'e1');
-  });
-
-  test('ListExpenses lets the repository error propagate', () async {
-    final repository = FakeSplitRepository()..failNext = const SplitFetchFailure();
-
-    expect(() => ListExpenses(repository)('token-1'), throwsA(isA<SplitFetchFailure>()));
-  });
-
   test('CreateExpense forwards all fields to the repository', () async {
     final repository = FakeSplitRepository()..expenseToReturn = expense;
     const split = EqualSplitInput(['u1', 'u2']);

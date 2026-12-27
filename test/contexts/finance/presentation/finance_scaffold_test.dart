@@ -18,6 +18,7 @@ import 'package:life_os/contexts/split/application/activity_use_cases.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
 import 'package:life_os/contexts/split/domain/settlement.dart';
@@ -56,7 +57,7 @@ SplitTabDependencies _splitDeps(
 }) => SplitTabDependencies(
   getBalances: GetBalances(repo),
   listGroups: ListGroups(repo),
-  listExpenses: ListExpenses(repo),
+  listHistory: ListSplitHistory(repo),
   createExpense: CreateExpense(repo),
   updateExpense: UpdateExpense(repo),
   deleteExpense: DeleteExpense(repo),
@@ -65,7 +66,6 @@ SplitTabDependencies _splitDeps(
   getProfile:
       getProfile ??
       GetProfile(FakeProfileRepository()..profileToReturn = testProfile()),
-  listSettlements: ListSettlements(repo),
   createSettlement: CreateSettlement(repo),
   deleteSettlement: DeleteSettlement(repo),
   listActivity: ListActivity(repo),
@@ -1425,6 +1425,7 @@ void main() {
               // direction assertions below would still pass while the flow
               // sat on its error path (sheet open, snackbar, no reload).
               ..settlementToReturn = Settlement(
+                createdAt: '2026-08-02T00:00:00.000Z',
                 id: 's-new',
                 groupId: null,
                 fromUserId: receiving ? 'u2' : 'self-1',
@@ -1498,22 +1499,26 @@ void main() {
         'deleting a repayment asks first — naming the person and the amount — and only '
         'deletes once confirmed',
         (tester) async {
+          await tester.binding.setSurfaceSize(const Size(570, 736));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
           final repo = FakeFinanceRepository();
           final splitRepo = FakeSplitRepository()
-            ..settlementsToReturn = const [
-              Settlement(
-                id: 's1',
-                groupId: null,
-                fromUserId: 'self-1',
-                fromDisplayName: 'Self',
-                toUserId: 'u2',
-                toDisplayName: 'Bo',
-                amount: 450,
-                currency: 'TWD',
-                day: '2026-07-10',
-                note: null,
-                createdByUserId: 'self-1',
-              ),
+            ..settlementsToReturn = [
+              for (int i = 8; i >= 1; i--)
+                Settlement(
+                  createdAt: '2026-08-02T00:00:00.000Z',
+                  id: 's$i',
+                  groupId: null,
+                  fromUserId: 'self-1',
+                  fromDisplayName: 'Self',
+                  toUserId: 'u2',
+                  toDisplayName: 'Bo',
+                  amount: 450,
+                  currency: 'TWD',
+                  day: '2026-07-10',
+                  note: null,
+                  createdByUserId: 'self-1',
+                ),
             ];
 
           await tester.pumpWidget(
@@ -1532,7 +1537,16 @@ void main() {
           await tester.tap(find.byKey(const Key('split-tab')));
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('split-settlement-delete-s1')));
+          final delete = find.byKey(const Key('split-settlement-delete-s1'));
+          await tester.drag(find.byKey(const Key('split-settlement-row-s8')), const Offset(0, -1000));
+          await tester.pumpAndSettle();
+          final position = Scrollable.of(tester.element(delete)).position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(position.extentAfter, 0);
+          final add = find.byKey(const Key('split-fab'));
+          expect(tester.getBottomRight(delete).dy, lessThanOrEqualTo(tester.getTopLeft(add).dy));
+          await tester.tap(delete);
           await tester.pumpAndSettle();
 
           final loc = lookupAppLocalizations(const Locale('en'));

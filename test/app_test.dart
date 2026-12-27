@@ -98,6 +98,7 @@ import 'package:life_os/contexts/split/application/activity_use_cases.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
 import 'package:life_os/contexts/split/domain/split_repository.dart';
@@ -1623,13 +1624,12 @@ Future<LocaleController> pumpApp(
       splitGetGroupBalances: GetGroupBalances(resolvedSplitRepository),
       splitAddGroupMember: AddGroupMember(resolvedSplitRepository),
       splitArchiveGroup: ArchiveGroup(resolvedSplitRepository),
-      splitListExpenses: ListExpenses(resolvedSplitRepository),
+      splitListHistory: ListSplitHistory(resolvedSplitRepository),
       splitCreateExpense: CreateExpense(resolvedSplitRepository),
       splitUpdateExpense: UpdateExpense(resolvedSplitRepository),
       splitDeleteExpense: DeleteExpense(resolvedSplitRepository),
       splitGetProfile: GetProfile(FakeProfileRepository(_testProfile)),
       listFinanceCategories: ListFinanceCategories(_FakeFinanceRepository()),
-      splitListSettlements: ListSettlements(resolvedSplitRepository),
       splitCreateSettlement: CreateSettlement(resolvedSplitRepository),
       splitDeleteSettlement: DeleteSettlement(resolvedSplitRepository),
       splitListActivity: ListActivity(resolvedSplitRepository),
