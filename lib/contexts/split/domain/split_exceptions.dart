@@ -89,3 +89,7 @@ class SplitBadRequest implements Exception {
 class CannotSettleWithSelf implements Exception {
   const CannotSettleWithSelf();
 }
+
+class SplitHistoryChanged implements Exception {
+  const SplitHistoryChanged();
+}

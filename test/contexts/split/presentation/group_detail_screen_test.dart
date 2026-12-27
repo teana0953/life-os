@@ -6,12 +6,14 @@ import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
 import 'package:life_os/contexts/split/domain/group_member.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_share.dart';
 import 'package:life_os/contexts/split/presentation/group_detail_screen.dart';
 import 'package:life_os/contexts/user/application/get_profile.dart';
@@ -58,6 +60,7 @@ SplitExpense _expense({
   required String createdByUserId,
   required String payerUserId,
   String description = 'Dinner',
+  String createdAt = '2026-08-02T00:00:00.000Z',
   String? payerDisplayName = 'Payer',
   List<SplitShare> shares = const [],
 }) => SplitExpense(
@@ -72,7 +75,7 @@ SplitExpense _expense({
   day: '2026-08-02',
   splitMode: 'equal',
   shares: shares,
-  createdAt: '2026-08-02T00:00:00.000Z',
+  createdAt: createdAt,
   updatedAt: '2026-08-02T00:00:00.000Z',
 );
 
@@ -86,7 +89,7 @@ Widget _screen({
   home: GroupDetailScreen(
     getGroup: GetGroup(repo),
     getGroupBalances: GetGroupBalances(repo),
-    listExpenses: ListExpenses(repo),
+    listHistory: ListSplitHistory(repo),
     addGroupMember: AddGroupMember(repo),
     archiveGroup: ArchiveGroup(repo),
     createExpense: CreateExpense(repo),
@@ -107,6 +110,73 @@ Widget _screen({
 
 void main() {
   group('GroupDetailScreen', () {
+    testWidgets('on a phone the last expense scrolls clear of the add button and opens for editing', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(414, 736));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repo = FakeSplitRepository()
+        ..groupToReturn = const SplitGroup(
+          id: 'g1',
+          name: 'Trip',
+          createdByUserId: 'self-1',
+          archivedAt: null,
+        )
+        ..expensesToReturn = [
+          for (var i = 0; i < 8; i++)
+            _expense(id: 'e$i', createdByUserId: 'self-1', payerUserId: 'self-1'),
+        ];
+
+      await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+
+      final edit = find.byKey(const Key('split-group-expense-edit-e7'));
+      final add = find.byKey(const Key('split-group-fab'));
+      expect(tester.getBottomRight(edit).dy, lessThanOrEqualTo(tester.getTopLeft(add).dy));
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(find.text(_loc.splitExpenseEditTitle), findsOneWidget);
+    });
+
+    testWidgets('scrolling past 20 group expenses appends the last expense with seconds', (
+      tester,
+    ) async {
+      SplitHistoryExpense entry(int i) => SplitHistoryExpense(
+        _expense(
+          id: 'e$i',
+          createdByUserId: 'self-1',
+          payerUserId: 'self-1',
+          createdAt: '2026-08-02T12:34:56Z',
+        ),
+      );
+      final repo = FakeSplitRepository()
+        ..groupToReturn = const SplitGroup(
+          id: 'g1',
+          name: 'Trip',
+          createdByUserId: 'self-1',
+          archivedAt: null,
+        )
+        ..historyPages = [
+          SplitHistoryPage(entries: List.generate(20, entry), nextCursor: 'older'),
+          SplitHistoryPage(entries: [entry(20)], nextCursor: null),
+        ];
+
+      await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
+      await tester.pumpAndSettle();
+      expect(repo.historyCursors, [null]);
+      expect(find.byKey(const Key('split-group-expense-payer-e19'), skipOffstage: false), findsNothing);
+
+      final last = find.byKey(const Key('split-group-expense-payer-e20'));
+      await tester.scrollUntilVisible(last, 300);
+      await tester.pumpAndSettle();
+      expect(repo.historyCursors, [null, 'older']);
+      expect(repo.gotGroupId, 'g1');
+      expect(find.byKey(const Key('split-group-expense-payer-e19')), findsOneWidget);
+      expect(tester.widget<Text>(last).data, matches(RegExp(r'\d{2}:\d{2}:56')));
+    });
+
     testWidgets('shows members and group balances with should-collect/should-pay wording', (
       tester,
     ) async {
@@ -153,10 +223,6 @@ void main() {
 
       await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
       await tester.pumpAndSettle();
-      // The new "your balance with each member" section (design D8) pushed
-      // the archive button below the fold of the test's default surface —
-      // `ensureVisible` works directly (no `scrollUntilVisible` drag loop
-      // needed) since the screen's `ListView` builds every child eagerly.
       await tester.scrollUntilVisible(find.byKey(const Key('split-archive-button')), 200);
       expect(find.byKey(const Key('split-archive-button')), findsOneWidget);
 
@@ -345,6 +411,7 @@ void main() {
 
       expect(find.byKey(const Key('split-group-no-balances')), findsOneWidget);
 
+      await tester.scrollUntilVisible(find.byKey(const Key('split-group-no-expenses')), 200);
       // Tier 2 (unify-empty-states): the Expenses section of a group page
       // that still shows its members and balances. No test covered this
       // site before this change.
@@ -379,6 +446,7 @@ void main() {
       await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(find.byKey(const Key('split-group-expense-row-e1')), 200);
       expect(find.textContaining('Dana Paidforit'), findsOneWidget);
       expect(find.text(_loc.splitYourShare('300')), findsOneWidget);
     });
@@ -428,6 +496,7 @@ void main() {
 
         await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.byKey(const Key('split-group-expense-edit-e1')), 200);
         await tester.tap(find.byKey(const Key('split-group-expense-edit-e1')));
         await tester.pumpAndSettle();
 
@@ -456,6 +525,7 @@ void main() {
       await tester.pumpWidget(_screen(repo: repo, selfUserId: 'self-1'));
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(find.byKey(const Key('split-group-expense-edit-e-mine')), 200);
       expect(find.byKey(const Key('split-group-expense-edit-e-mine')), findsOneWidget);
       expect(find.byKey(const Key('split-group-expense-edit-e-not-mine')), findsNothing);
     });

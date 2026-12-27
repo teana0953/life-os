@@ -281,10 +281,6 @@ class SplitActivityRow extends StatelessWidget {
   }
 }
 
-/// A UTC ISO instant → "medium local date HH:mm", the shape
-/// `friends_screen._localDateTimeLabel` uses (`parseInstant` +
-/// `mediumDateLabelOrDash` + an inline 24h `DateFormat`). Two changes made on
-/// the same day are otherwise indistinguishable.
 String _localDateTimeLabel(
   BuildContext context,
   DateTime Function(DateTime) toLocalTime,
@@ -294,5 +290,5 @@ String _localDateTimeLabel(
   if (instant == null) return mediumDateLabelOrDash(context, '');
   final local = toLocalTime(instant);
   return '${mediumDateLabelOrDash(context, dayString(local))} '
-      '${DateFormat('HH:mm').format(local)}';
+      '${DateFormat('HH:mm:ss').format(local)}';
 }

@@ -4,6 +4,7 @@ import 'package:life_os/contexts/social/domain/friend.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
 import 'package:life_os/contexts/split/domain/group_member.dart';
@@ -11,6 +12,7 @@ import 'package:life_os/contexts/split/domain/settlement.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_input.dart';
 import 'package:life_os/contexts/split/presentation/group_detail_controller.dart';
 import 'package:life_os/contexts/user/application/get_profile.dart';
@@ -26,7 +28,7 @@ GroupDetailController _controller(
 }) => GroupDetailController(
   GetGroup(repo),
   GetGroupBalances(repo),
-  ListExpenses(repo),
+  ListSplitHistory(repo),
   AddGroupMember(repo),
   ArchiveGroup(repo),
   CreateExpense(repo),
@@ -36,9 +38,54 @@ GroupDetailController _controller(
   GetProfile(profileRepo ?? (FakeProfileRepository()..profileToReturn = testProfile())),
   GetBalances(repo),
   CreateSettlement(repo),
+  idToken: () async => 'tok',
 );
 
 void main() {
+  test('pagination keeps the group filter and does not refetch personal balances', () async {
+    final repo = FakeSplitRepository()
+      ..groupToReturn = const SplitGroup(id: 'g1', name: 'Trip', createdByUserId: 'self-1', archivedAt: null)
+      ..historyPages = [
+        const SplitHistoryPage(entries: [], nextCursor: 'next'),
+        SplitHistoryPage(entries: [SplitHistoryExpense(_sampleExpense())], nextCursor: null),
+      ];
+    final controller = _controller(repo, FakeSocialRepositoryForSplit());
+    await controller.load('tok', 'g1');
+    await controller.loadMore();
+    expect(repo.gotGroupId, 'g1');
+    expect(repo.historyCursors, [null, 'next']);
+    expect(repo.getBalancesCalls, 1);
+    expect((controller.history.single as SplitHistoryExpense).expense.id, _sampleExpense().id);
+  });
+
+
+  test('a history change restarts from the first page in the same group', () async {
+    final repo = FakeSplitRepository()
+      ..groupToReturn = const SplitGroup(id: 'g1', name: 'Trip', createdByUserId: 'self-1', archivedAt: null)
+      ..historyPages = [
+        SplitHistoryPage(entries: [SplitHistoryExpense(_sampleExpense())], nextCursor: 'next'),
+      ];
+    final controller = _controller(repo, FakeSocialRepositoryForSplit());
+    await controller.load('tok', 'g1');
+    repo.balancesToReturn = const [
+      Balance(userId: 'self-1', displayName: 'Self', balances: [CurrencyBalance(currency: 'TWD', amount: 50)]),
+    ];
+    repo.personalBalancesToReturn = const [
+      Balance(userId: 'bob', displayName: 'Bob', balances: [CurrencyBalance(currency: 'TWD', amount: -20)]),
+    ];
+    repo.historyResponse = (cursor) async {
+      if (cursor != null) throw const SplitHistoryChanged();
+      return const SplitHistoryPage(entries: [], nextCursor: 'fresh');
+    };
+    await controller.loadMore();
+    expect(repo.historyCursors, [null, 'next', null]);
+    expect(repo.gotGroupId, 'g1');
+    expect(controller.history, isEmpty);
+    expect(controller.hasMore, isTrue);
+    expect(controller.groupBalances.single.balances.single.amount, 50);
+    expect(controller.personalBalances.single.balances.single.amount, -20);
+  });
+
   group('GroupDetailController.load', () {
     test('loads group, members, group balances, expenses, and friend candidates', () async {
       final repo = FakeSplitRepository()
@@ -228,7 +275,7 @@ void main() {
       final socialRepo = FakeSocialRepositoryForSplit();
       final controller = loadedController(repo, socialRepo);
       await controller.load('tok', 'g1');
-      expect(controller.expenses, hasLength(1));
+      expect(controller.history, hasLength(1));
 
       // The deleted expense is gone from what the fake returns next; only a
       // refetch can make the controller agree.
@@ -237,7 +284,7 @@ void main() {
 
       expect(controller.mutationErrorSeq, 0);
       expect(repo.gotExpenseId, 'e1');
-      expect(controller.expenses, isEmpty);
+      expect(controller.history, isEmpty);
     });
 
     test('a load that lands after dispose does not throw "used after being disposed"', () async {
@@ -293,6 +340,7 @@ void main() {
 }
 
 Settlement _sampleSettlement() => const Settlement(
+  createdAt: '2026-08-02T00:00:07.981Z',
   id: 's1',
   groupId: null,
   fromUserId: 'self-1',

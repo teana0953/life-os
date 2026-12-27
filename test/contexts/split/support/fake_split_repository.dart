@@ -4,6 +4,7 @@ import 'package:life_os/contexts/split/domain/settlement.dart';
 import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_input.dart';
 import 'package:life_os/contexts/split/domain/split_repository.dart';
 
@@ -22,7 +23,6 @@ class FakeSplitRepository implements SplitRepository {
   String? gotGroupId;
   String? gotUserId;
   String? gotExpenseId;
-  String? gotWithUserId;
   String? gotPayerUserId;
   int? gotAmount;
   String? gotCurrency;
@@ -149,17 +149,32 @@ class FakeSplitRepository implements SplitRepository {
     return balancesToReturn;
   }
 
+  List<SplitHistoryPage> historyPages = [];
+  final List<String?> historyCursors = [];
+  Exception? historyError;
+  Future<SplitHistoryPage> Function(String? cursor)? historyResponse;
+
   @override
-  Future<List<SplitExpense>> listExpenses(
+  Future<SplitHistoryPage> listHistory(
     String idToken, {
     String? groupId,
-    String? withUserId,
+    required int limit,
+    String? cursor,
   }) async {
     gotIdToken = idToken;
     gotGroupId = groupId;
-    gotWithUserId = withUserId;
+    historyCursors.add(cursor);
     _maybeThrow();
-    return expensesToReturn;
+    if (historyError case final error?) throw error;
+    if (historyResponse case final respond?) return respond(cursor);
+    if (historyPages.isNotEmpty) return historyPages.removeAt(0);
+    return SplitHistoryPage(
+      entries: [
+        ...expensesToReturn.map(SplitHistoryExpense.new),
+        if (groupId == null) ...settlementsToReturn.map(SplitHistorySettlement.new),
+      ],
+      nextCursor: null,
+    );
   }
 
   @override
@@ -272,19 +287,6 @@ class FakeSplitRepository implements SplitRepository {
     gotNote = note;
     _maybeThrow();
     return settlementToReturn!;
-  }
-
-  @override
-  Future<List<Settlement>> listSettlements(
-    String idToken, {
-    String? groupId,
-    String? withUserId,
-  }) async {
-    gotIdToken = idToken;
-    gotGroupId = groupId;
-    gotWithUserId = withUserId;
-    _maybeThrow();
-    return settlementsToReturn;
   }
 
   @override

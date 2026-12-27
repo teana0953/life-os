@@ -10,6 +10,7 @@ import 'package:life_os/contexts/split/application/activity_use_cases.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/presentation/split_tab.dart';
 import 'package:life_os/contexts/split/presentation/split_tab_dependencies.dart';
@@ -45,14 +46,13 @@ class _FakeAuthRepository implements AuthRepository {
 SplitTabDependencies _splitDeps(FakeSplitRepository repo) => SplitTabDependencies(
   getBalances: GetBalances(repo),
   listGroups: ListGroups(repo),
-  listExpenses: ListExpenses(repo),
+  listHistory: ListSplitHistory(repo),
   createExpense: CreateExpense(repo),
   updateExpense: UpdateExpense(repo),
   deleteExpense: DeleteExpense(repo),
   createGroup: CreateGroup(repo),
   listFriends: ListFriends(FakeSocialRepositoryForSplit()),
   getProfile: GetProfile(FakeProfileRepository()..profileToReturn = testProfile()),
-  listSettlements: ListSettlements(repo),
   createSettlement: CreateSettlement(repo),
   deleteSettlement: DeleteSettlement(repo),
   listActivity: ListActivity(repo),

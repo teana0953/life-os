@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:life_os/contexts/auth/domain/auth_repository.dart';
 import 'package:life_os/contexts/finance/domain/finance_category.dart';
 import 'package:life_os/contexts/finance/domain/finance_transaction.dart';
@@ -19,6 +20,7 @@ import 'package:life_os/contexts/split/application/activity_use_cases.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
@@ -26,6 +28,7 @@ import 'package:life_os/contexts/split/domain/group_member.dart';
 import 'package:life_os/contexts/split/domain/settlement.dart';
 import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
 import 'package:life_os/contexts/split/domain/split_share.dart';
 import 'package:life_os/contexts/split/presentation/group_detail_screen.dart';
@@ -132,23 +135,25 @@ SplitController _loadedController({
   return SplitController(
       GetBalances(repo),
       ListGroups(repo),
-      ListExpenses(repo),
+      ListSplitHistory(repo),
       CreateExpense(repo),
       UpdateExpense(repo),
       DeleteExpense(repo),
       CreateGroup(repo),
       ListFriends(FakeSocialRepositoryForSplit()),
       GetProfile(FakeProfileRepository()),
-      ListSettlements(repo),
       CreateSettlement(repo),
       DeleteSettlement(repo),
+      idToken: () async => 'tok',
     )
     ..status = SplitStatus.loaded
     ..selfUserId = _self
     ..balances = balances
     ..groups = groups
-    ..expenses = expenses
-    ..settlements = settlements;
+    ..history = [
+      ...expenses.map(SplitHistoryExpense.new),
+      ...settlements.map(SplitHistorySettlement.new),
+    ];
 }
 
 Widget _splitTabScreen({required SplitController controller}) => Scaffold(
@@ -183,7 +188,7 @@ Widget _groupDetailScreen({
   home: GroupDetailScreen(
     getGroup: GetGroup(repo),
     getGroupBalances: GetGroupBalances(repo),
-    listExpenses: ListExpenses(repo),
+    listHistory: ListSplitHistory(repo),
     addGroupMember: AddGroupMember(repo),
     archiveGroup: ArchiveGroup(repo),
     createExpense: CreateExpense(repo),
@@ -215,16 +220,16 @@ Widget _expenseSheet({
       writer: SplitController(
         GetBalances(repo),
         ListGroups(repo),
-        ListExpenses(repo),
+        ListSplitHistory(repo),
         CreateExpense(repo),
         UpdateExpense(repo),
         DeleteExpense(repo),
         CreateGroup(repo),
         ListFriends(FakeSocialRepositoryForSplit()),
         GetProfile(FakeProfileRepository()),
-        ListSettlements(repo),
         CreateSettlement(repo),
         DeleteSettlement(repo),
+        idToken: () async => 'tok',
       ),
       idToken: () async => 'tok',
       selfUserId: _self,
@@ -255,7 +260,7 @@ Widget _financeScaffold(
         onAddFriend: (_) {},
         getBalances: GetBalances(repo),
         listGroups: ListGroups(repo),
-        listExpenses: ListExpenses(repo),
+        listHistory: ListSplitHistory(repo),
         createExpense: CreateExpense(repo),
         updateExpense: UpdateExpense(repo),
         deleteExpense: DeleteExpense(repo),
@@ -264,7 +269,6 @@ Widget _financeScaffold(
         getProfile: GetProfile(
           FakeProfileRepository()..profileToReturn = testProfile(),
         ),
-        listSettlements: ListSettlements(repo),
         createSettlement: CreateSettlement(repo),
         deleteSettlement: DeleteSettlement(repo),
         listActivity: ListActivity(repo),
@@ -989,8 +993,10 @@ void main() {
         // under a negative offset) would paint Dec 31 2025 instead — comparing
         // against the exact expected label, not just "found *a* date", is what
         // would catch that.
+        final local = DateTime.parse('2026-08-02T00:00:00.000Z').toLocal();
+        final time = DateFormat('HH:mm:ss').format(local);
         expect(
-          find.text(_loc.splitExpensePaidBy('Payer', expected)),
+          find.text(_loc.splitExpensePaidBy('Payer', '$expected $time')),
           findsOneWidget,
         );
       },
@@ -1099,6 +1105,7 @@ void main() {
               final controller = _loadedController(
                 settlements: [
                   Settlement(
+                    createdAt: '2026-08-02T00:00:07.981Z',
                     id: 's1',
                     groupId: null,
                     fromUserId: 'u2',
@@ -1447,6 +1454,7 @@ void main() {
               final repo = FakeSplitRepository()
                 ..settlementsToReturn = const [
                   Settlement(
+                    createdAt: '2026-08-02T00:00:07.981Z',
                     id: 's1',
                     groupId: null,
                     fromUserId: _self,

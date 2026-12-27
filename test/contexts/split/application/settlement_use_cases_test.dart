@@ -6,6 +6,7 @@ import 'package:life_os/contexts/split/domain/split_exceptions.dart';
 import '../support/fake_split_repository.dart';
 
 const _settlement = Settlement(
+  createdAt: '2026-08-02T00:00:00.000Z',
   id: 's1',
   groupId: null,
   fromUserId: 'u1',
@@ -60,28 +61,6 @@ void main() {
         ),
         throwsA(isA<CannotSettleWithSelf>()),
       );
-    });
-  });
-
-  group('ListSettlements', () {
-    test('forwards the filters and returns the repository result', () async {
-      final repository = FakeSplitRepository()..settlementsToReturn = const [_settlement];
-
-      final settlements = await ListSettlements(repository)(
-        'token-1',
-        groupId: 'g1',
-        withUserId: 'u2',
-      );
-
-      expect(repository.gotGroupId, 'g1');
-      expect(repository.gotWithUserId, 'u2');
-      expect(settlements, [_settlement]);
-    });
-
-    test('lets the repository error propagate', () async {
-      final repository = FakeSplitRepository()..failNext = const SplitFetchFailure();
-
-      expect(() => ListSettlements(repository)('token-1'), throwsA(isA<SplitFetchFailure>()));
     });
   });
 

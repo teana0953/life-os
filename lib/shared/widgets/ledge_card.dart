@@ -16,26 +16,22 @@ class LedgeCard extends StatelessWidget {
   /// Background fill; defaults to the theme's surface color.
   final Color? color;
 
-  const LedgeCard({
-    super.key,
-    required this.child,
-    this.borderRadius = 20,
-    this.padding,
-    this.color,
-  });
+  const LedgeCard({super.key, required this.child, this.borderRadius = 20, this.padding, this.color});
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: theme.colorScheme.outline, width: 2),
-        boxShadow: ledgeShadow(theme.colorScheme.outline),
-      ),
-      child: child,
+  static BoxDecoration decoration(BuildContext context, {Color? color, double borderRadius = 20}) {
+    final scheme = Theme.of(context).colorScheme;
+    return BoxDecoration(
+      color: color ?? scheme.surface,
+      borderRadius: BorderRadius.circular(borderRadius),
+      border: Border.all(color: scheme.outline, width: 2),
+      boxShadow: ledgeShadow(scheme.outline),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: decoration(context, color: color, borderRadius: borderRadius),
+    child: child,
+  );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:life_os/contexts/social/application/friend_use_cases.dart';
 import 'package:life_os/contexts/social/domain/friend.dart';
@@ -5,14 +7,17 @@ import 'package:life_os/contexts/social/domain/social_exceptions.dart';
 import 'package:life_os/contexts/split/application/balance_use_cases.dart';
 import 'package:life_os/contexts/split/application/expense_use_cases.dart';
 import 'package:life_os/contexts/split/application/group_use_cases.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/application/settlement_use_cases.dart';
 import 'package:life_os/contexts/split/domain/balance.dart';
 import 'package:life_os/contexts/split/domain/settlement.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
 import 'package:life_os/contexts/split/domain/split_expense.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_group.dart';
 import 'package:life_os/contexts/split/domain/split_input.dart';
 import 'package:life_os/contexts/split/presentation/split_controller.dart';
+import 'package:life_os/contexts/split/presentation/split_history_controller.dart';
 import 'package:life_os/contexts/user/application/get_profile.dart';
 import 'package:life_os/contexts/user/domain/profile_exceptions.dart';
 
@@ -24,23 +29,268 @@ SplitController _controller(
   FakeProfileRepository profileRepo,
   FakeSocialRepositoryForSplit socialRepo, {
   DateTime Function()? clock,
+  Future<String> Function()? idToken,
 }) => SplitController(
   GetBalances(repo),
   ListGroups(repo),
-  ListExpenses(repo),
+  ListSplitHistory(repo),
   CreateExpense(repo),
   UpdateExpense(repo),
   DeleteExpense(repo),
   CreateGroup(repo),
   ListFriends(socialRepo),
   GetProfile(profileRepo),
-  ListSettlements(repo),
   CreateSettlement(repo),
   DeleteSettlement(repo),
+  idToken: idToken ?? () async => 'tok',
   clock: clock ?? DateTime.now,
 );
 
 void main() {
+  group('Split history paging', () {
+    late FakeSplitRepository repo;
+    late FakeProfileRepository profile;
+    late FakeSocialRepositoryForSplit social;
+    setUp(() {
+      repo = FakeSplitRepository()
+        ..historyPages = [
+          SplitHistoryPage(entries: [SplitHistorySettlement(_sampleSettlement())], nextCursor: 'older'),
+          SplitHistoryPage(entries: [SplitHistoryExpense(_sampleExpense())], nextCursor: null),
+        ];
+      profile = FakeProfileRepository()..profileToReturn = testProfile();
+      social = FakeSocialRepositoryForSplit();
+    });
+
+    test('retries the same cursor once and appends in server order without reloading balances', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyError = const SplitFetchFailure();
+      await controller.loadMore();
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      expect(controller.paging, HistoryPaging.failed);
+      repo.historyError = null;
+      await Future.wait([controller.loadMore(), controller.loadMore()]);
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', 'older']);
+      expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
+      expect(controller.hasMore, isFalse);
+      expect(repo.getBalancesCalls, 1);
+    });
+
+    test('a refresh invalidates an older pending page and its cursor', () async {
+      final token = Completer<String>();
+      final controller = _controller(repo, profile, social, idToken: () => token.future);
+      await controller.load('tok');
+      final pending = controller.loadMore();
+      await controller.load('tok');
+      token.complete('previous');
+      await pending;
+      expect(repo.historyCursors, [null, null]);
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(controller.hasMore, isFalse);
+    });
+
+    test('a failed refresh leaves previously loaded history pageable', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyError = const SplitFetchFailure();
+      await controller.load('tok');
+      expect(controller.reloadFailed, isTrue);
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      repo.historyError = null;
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, null, 'older']);
+      expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
+    });
+
+    test('a pending continuation cannot append or start again during a refresh', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      final requested = Completer<void>();
+      final continuation = Completer<SplitHistoryPage>();
+      final refresh = Completer<SplitHistoryPage>();
+      repo.historyResponse = (cursor) {
+        if (cursor == null) return refresh.future;
+        requested.complete();
+        return continuation.future;
+      };
+      final pending = controller.loadMore();
+      await requested.future;
+      final reloading = controller.load('tok');
+      continuation.complete(repo.historyPages.single);
+      await pending;
+      await controller.loadMore();
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      expect(repo.historyCursors, [null, 'older', null]);
+      refresh.complete(const SplitHistoryPage(entries: [], nextCursor: null));
+      await reloading;
+      expect(controller.history, isEmpty);
+    });
+
+    test('a manual refresh supersedes an automatic restart still fetching its first page', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      final started = Completer<void>();
+      final first = Completer<SplitHistoryPage>();
+      repo.historyResponse = (cursor) async {
+        if (cursor != null) throw const SplitHistoryChanged();
+        started.complete();
+        return first.future;
+      };
+      final pending = controller.loadMore();
+      await started.future;
+      repo.historyResponse = null;
+      await controller.load('tok');
+      first.complete(const SplitHistoryPage(entries: [], nextCursor: 'stale'));
+      await pending;
+
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(controller.hasMore, isFalse);
+      expect(controller.paging, HistoryPaging.idle);
+    });
+
+    test('a repeated entry restarts history instead of appending stale rows', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyPages.insert(0, SplitHistoryPage(
+        entries: [SplitHistorySettlement(_sampleSettlement())],
+        nextCursor: 'oldest',
+      ));
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', null]);
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(repo.getBalancesCalls, 2);
+      expect(controller.hasMore, isFalse);
+      expect(controller.paging, HistoryPaging.idle);
+    });
+
+    test('a history change refreshes the outstanding amount with the new first page', () async {
+      List<Balance> net(int amount) => [
+        Balance(userId: 'bob', displayName: 'Bob', balances: [CurrencyBalance(currency: 'TWD', amount: amount)]),
+      ];
+      repo.balancesToReturn = net(100);
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.balancesToReturn = net(50);
+      repo.historyResponse = (cursor) async {
+        if (cursor != null) throw const SplitHistoryChanged();
+        return repo.historyPages.single;
+      };
+
+      await controller.loadMore();
+
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(controller.balances.single.balances.single.amount, 50);
+    });
+
+    test('a failed balance refresh keeps the previous history until restart succeeds', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyResponse = (cursor) async {
+        if (cursor != null) throw const SplitHistoryChanged();
+        repo.failNext = const SplitFetchFailure();
+        return repo.historyPages.single;
+      };
+
+      await controller.loadMore();
+      expect(controller.paging, HistoryPaging.failed);
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+
+      repo.failNext = null;
+      repo.historyResponse = null;
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', null, null]);
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(controller.paging, HistoryPaging.idle);
+    });
+
+    test('a duplicate within a page cannot partially append if the restart fails', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      final expense = SplitHistoryExpense(_sampleExpense());
+      repo.historyResponse = (cursor) async {
+        if (cursor == null) throw const SplitFetchFailure();
+        return SplitHistoryPage(entries: [expense, expense], nextCursor: null);
+      };
+
+      await controller.loadMore();
+
+      expect(repo.historyCursors, [null, 'older', null]);
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      expect(controller.paging, HistoryPaging.failed);
+    });
+
+    test('refresh drops identities from the previous page sequence', () async {
+      final controller = _controller(repo, profile, social);
+      final pages = [...repo.historyPages];
+      await controller.load('tok');
+      await controller.loadMore();
+      repo.historyPages = pages;
+      await controller.load('tok');
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', null, 'older']);
+      expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
+    });
+
+    test('an expense and a settlement with the same ID are distinct entries', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyPages[0] = SplitHistoryPage(
+        entries: [SplitHistoryExpense(_sampleExpense(id: 's1'))],
+        nextCursor: null,
+      );
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older']);
+      expect(controller.history, [isA<SplitHistorySettlement>(), isA<SplitHistoryExpense>()]);
+    });
+
+    test('a failed automatic restart keeps the rows and retries from the first page', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyResponse = (cursor) async {
+        if (cursor != null) throw const SplitHistoryChanged();
+        throw const SplitFetchFailure();
+      };
+      await controller.loadMore();
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      expect(controller.paging, HistoryPaging.failed);
+      expect(controller.hasMore, isTrue);
+      repo.historyResponse = null;
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', null, null]);
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+      expect(controller.paging, HistoryPaging.idle);
+    });
+
+    test('consecutive invalidations stop automatic pagination until retry', () async {
+      final controller = _controller(repo, profile, social);
+      final first = repo.historyPages.first;
+      await controller.load('tok');
+      repo.historyResponse = (cursor) async {
+        if (cursor != null) throw const SplitHistoryChanged();
+        return first;
+      };
+      await controller.loadMore();
+      await controller.loadMore();
+      expect(repo.historyCursors, [null, 'older', null, 'older']);
+      expect(controller.paging, HistoryPaging.failed);
+      expect(controller.history.single, isA<SplitHistorySettlement>());
+      repo.historyResponse = null;
+      await controller.loadMore();
+      expect(repo.historyCursors.last, isNull);
+      expect(controller.history.single, isA<SplitHistoryExpense>());
+    });
+
+    test('a page that requires sign-in exits the paging loop', () async {
+      final controller = _controller(repo, profile, social);
+      await controller.load('tok');
+      repo.historyError = const SplitReauthenticationRequired();
+      await controller.loadMore();
+      expect(controller.status, SplitStatus.needsReauth);
+      expect(controller.hasMore, isFalse);
+    });
+  });
+
   group('SplitController.load', () {
     test('resolves the caller profile first, then loads balances/groups/expenses/friends', () async {
       final repo = FakeSplitRepository()
@@ -293,7 +543,7 @@ void main() {
       final socialRepo = FakeSocialRepositoryForSplit();
       final controller = _controller(repo, profileRepo, socialRepo);
       await controller.load('tok');
-      expect(controller.expenses, isEmpty);
+      expect(controller.history, isEmpty);
 
       // Change what the fake returns *between* the load and the mutation, so
       // the assertion below can only hold if the mutation refetched — the
@@ -312,7 +562,7 @@ void main() {
 
       expect(controller.mutationErrorSeq, 0);
       expect(controller.status, SplitStatus.loaded);
-      expect(controller.expenses.single.id, 'e1');
+      expect((controller.history.single as SplitHistoryExpense).expense.id, 'e1');
     });
 
     test('a mutation failure is recorded on mutationError without disturbing loaded data', () async {
@@ -354,7 +604,7 @@ void main() {
 
       await controller.load('tok');
 
-      expect(controller.settlements.single.id, 's1');
+      expect((controller.history.single as SplitHistorySettlement).settlement.id, 's1');
     });
 
     test('createSettlement always sends group_id null, even if a caller passed one', () async {
@@ -375,7 +625,7 @@ void main() {
       );
 
       // `gotCreateSettlementGroupId`, not `gotGroupId`: the follow-up
-      // `load` runs an unfiltered `listSettlements`, which resets
+      // `load` runs an unfiltered `listHistory`, which resets
       // `gotGroupId` to null — so asserting on it would pass whatever the
       // write actually sent (mirrors group_detail_controller_test.dart).
       expect(repo.gotCreateSettlementGroupId, isNull);
@@ -460,6 +710,7 @@ void main() {
 }
 
 Settlement _sampleSettlement() => const Settlement(
+  createdAt: '2026-08-02T00:00:07.981Z',
   id: 's1',
   groupId: null,
   fromUserId: 'self-1',
@@ -473,8 +724,8 @@ Settlement _sampleSettlement() => const Settlement(
   createdByUserId: 'self-1',
 );
 
-SplitExpense _sampleExpense() => const SplitExpense(
-  id: 'e1',
+SplitExpense _sampleExpense({String id = 'e1'}) => SplitExpense(
+  id: id,
   groupId: 'g1',
   payerUserId: 'self-1',
   payerDisplayName: 'Self',
@@ -484,7 +735,7 @@ SplitExpense _sampleExpense() => const SplitExpense(
   description: 'Lunch',
   day: '2026-08-02',
   splitMode: 'equal',
-  shares: [],
+  shares: const [],
   createdAt: '2026-08-02T00:00:00.000Z',
   updatedAt: '2026-08-02T00:00:00.000Z',
 );

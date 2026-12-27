@@ -112,6 +112,7 @@ import 'contexts/split/application/activity_use_cases.dart';
 import 'contexts/split/application/balance_use_cases.dart';
 import 'contexts/split/application/expense_use_cases.dart';
 import 'contexts/split/application/group_use_cases.dart';
+import 'contexts/split/application/list_split_history.dart';
 import 'contexts/split/application/settlement_use_cases.dart';
 import 'contexts/split/infrastructure/http_split_repository.dart';
 import 'contexts/user/application/get_profile.dart';
@@ -443,12 +444,11 @@ Future<void> main() async {
   final splitGetGroupBalances = GetGroupBalances(splitRepository);
   final splitAddGroupMember = AddGroupMember(splitRepository);
   final splitArchiveGroup = ArchiveGroup(splitRepository);
-  final splitListExpenses = ListExpenses(splitRepository);
+  final splitListHistory = ListSplitHistory(splitRepository);
   final splitCreateExpense = CreateExpense(splitRepository);
   final splitUpdateExpense = UpdateExpense(splitRepository);
   final splitDeleteExpense = DeleteExpense(splitRepository);
   final splitGetProfile = GetProfile(profileRepository);
-  final splitListSettlements = ListSettlements(splitRepository);
   final splitCreateSettlement = CreateSettlement(splitRepository);
   final splitDeleteSettlement = DeleteSettlement(splitRepository);
   final splitListActivity = ListActivity(splitRepository);
@@ -502,13 +502,12 @@ Future<void> main() async {
       splitGetGroupBalances: splitGetGroupBalances,
       splitAddGroupMember: splitAddGroupMember,
       splitArchiveGroup: splitArchiveGroup,
-      splitListExpenses: splitListExpenses,
+      splitListHistory: splitListHistory,
       splitCreateExpense: splitCreateExpense,
       splitUpdateExpense: splitUpdateExpense,
       splitDeleteExpense: splitDeleteExpense,
       splitGetProfile: splitGetProfile,
       listFinanceCategories: ListFinanceCategories(financeRepository),
-      splitListSettlements: splitListSettlements,
       splitCreateSettlement: splitCreateSettlement,
       splitDeleteSettlement: splitDeleteSettlement,
       splitListActivity: splitListActivity,

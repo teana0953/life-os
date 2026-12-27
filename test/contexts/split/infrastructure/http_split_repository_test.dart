@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:life_os/contexts/split/application/list_split_history.dart';
 import 'package:life_os/contexts/split/domain/split_activity.dart';
 import 'package:life_os/contexts/split/domain/split_exceptions.dart';
+import 'package:life_os/contexts/split/domain/split_history.dart';
 import 'package:life_os/contexts/split/domain/split_input.dart';
 import 'package:life_os/contexts/split/infrastructure/http_split_repository.dart';
 
@@ -70,6 +72,74 @@ Map<String, dynamic> _balancesJson() => {
 
 void main() {
   _activityTests();
+
+  test('history preserves server order and milliseconds across different record types', () async {
+    final client = MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer token');
+      expect(request.url.path, '/api/split/history');
+      expect(request.url.queryParameters, {'limit': '20', 'cursor': 'a+b/|='});
+      return http.Response(
+        jsonEncode({
+          'entries': [
+            {
+              'type': 'settlement',
+              'data': {..._settlementJson(), 'created_at': '2026-08-02T00:00:00.001Z'},
+            },
+            {'type': 'expense', 'data': _expenseJson()},
+          ],
+          'next_cursor': 'next',
+        }),
+        200,
+      );
+    });
+    final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+    final page = await ListSplitHistory(repo)('token', cursor: 'a+b/|=');
+    expect(page.nextCursor, 'next');
+    expect((page.entries.first as SplitHistorySettlement).settlement.createdAt, '2026-08-02T00:00:00.001Z');
+    expect((page.entries.last as SplitHistoryExpense).expense.id, 'e1');
+  });
+
+  test('group history requests the first page without a cursor', () async {
+    final client = MockClient((request) async {
+      expect(request.url.queryParameters, {'limit': '20', 'group_id': 'g1'});
+      return http.Response('{"entries":[],"next_cursor":null}', 200);
+    });
+    final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+    final page = await ListSplitHistory(repo)('token', groupId: 'g1');
+    expect(page.entries, isEmpty);
+    expect(page.nextCursor, isNull);
+  });
+
+  test('only a stale history cursor requests a restart', () async {
+    for (final code in ['history_changed', 'unknown']) {
+      final client = MockClient((_) async => http.Response(jsonEncode({'error': code}), 409));
+      final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+      await expectLater(
+        ListSplitHistory(repo)('token', cursor: 'older'),
+        throwsA(code == 'history_changed' ? isA<SplitHistoryChanged>() : isA<SplitFetchFailure>()),
+      );
+    }
+  });
+
+  test('history keeps authentication failures distinct from network errors', () async {
+    for (final status in [401, 500]) {
+      final client = MockClient((_) async => http.Response('{}', status));
+      final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+      await expectLater(
+        ListSplitHistory(repo)('token'),
+        throwsA(status == 401 ? isA<SplitReauthenticationRequired>() : isA<SplitFetchFailure>()),
+      );
+    }
+  });
+
+  test('history rejects unknown record types instead of silently skipping them', () async {
+    final client = MockClient(
+      (_) async => http.Response('{"entries":[{"type":"other","data":{}}],"next_cursor":null}', 200),
+    );
+    final repo = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
+    await expectLater(repo.listHistory('token', limit: 20), throwsA(isA<SplitFetchFailure>()));
+  });
+
   group('HttpSplitRepository', () {
     test('listGroups GETs {baseUrl}/api/split/groups with a bearer token', () async {
       Uri? capturedUri;
@@ -183,51 +253,6 @@ void main() {
 
       expect(capturedUri, Uri.parse('https://example.test/api/split/groups/g1/balances'));
       expect(balances.single.displayName, 'Bo');
-    });
-
-    test('listExpenses GETs /api/split/expenses with no query params when unfiltered', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(
-          jsonEncode({
-            'expenses': [_expenseJson()],
-          }),
-          200,
-        );
-      });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-
-      final expenses = await repository.listExpenses('token-123');
-
-      expect(capturedUri, Uri.parse('https://example.test/api/split/expenses'));
-      expect(expenses.single.id, 'e1');
-    });
-
-    test('listExpenses GETs /api/split/expenses?group_id= when filtered by group', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(jsonEncode({'expenses': <Map<String, dynamic>>[]}), 200);
-      });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-
-      await repository.listExpenses('token-123', groupId: 'g1');
-
-      expect(capturedUri!.queryParameters, {'group_id': 'g1'});
-    });
-
-    test('listExpenses GETs /api/split/expenses?with= when filtered by counterparty', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(jsonEncode({'expenses': <Map<String, dynamic>>[]}), 200);
-      });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-
-      await repository.listExpenses('token-123', withUserId: 'u2');
-
-      expect(capturedUri!.queryParameters, {'with': 'u2'});
     });
 
     test('createExpense POSTs full body (equal split) to /api/split/expenses', () async {
@@ -489,38 +514,6 @@ void main() {
       );
 
       expect(capturedBody!.containsKey('note'), isFalse);
-    });
-
-    test('listSettlements GETs /api/split/settlements with no query params when unfiltered', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(
-          jsonEncode({
-            'settlements': [_settlementJson()],
-          }),
-          200,
-        );
-      });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-
-      final settlements = await repository.listSettlements('token-123');
-
-      expect(capturedUri, Uri.parse('https://example.test/api/split/settlements'));
-      expect(settlements.single.id, 's1');
-    });
-
-    test('listSettlements GETs /api/split/settlements?with= when filtered by counterparty', () async {
-      Uri? capturedUri;
-      final client = MockClient((request) async {
-        capturedUri = request.url;
-        return http.Response(jsonEncode({'settlements': <Map<String, dynamic>>[]}), 200);
-      });
-      final repository = HttpSplitRepository(baseUrl: 'https://example.test', client: client);
-
-      await repository.listSettlements('token-123', withUserId: 'u2');
-
-      expect(capturedUri!.queryParameters, {'with': 'u2'});
     });
 
     test('deleteSettlement DELETEs to /api/split/settlements/:id', () async {
